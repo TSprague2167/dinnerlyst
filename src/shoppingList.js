@@ -223,6 +223,17 @@ export function rebuildShoppingList(previous, oldMeals, refreshedMeals, pantryNa
   // original sources, preserving the other former item's visible contribution.
   const excludedSources = new Set()
   for (const prior of provenance) {
+    // Parser corrections can change an identity without changing its source.
+    // Preserve removal of those exact source rows, never a guessed food alias.
+    if (prior.userRemoved && prior.generated && prior.comparison) {
+      const sources = new Set((prior.legacyGroups || []).map(group => group[0]))
+      for (const item of Object.values(generated).flat()) {
+        if (shoppingRemovalKey(item) === shoppingRemovalKey(prior)) continue
+        for (const group of item.legacyGroups || []) {
+          if (sources.has(group[0])) excludedSources.add(group[0])
+        }
+      }
+    }
     if (!prior.userRemoved || !prior.generated || prior.comparison || prior.key.startsWith('shopping:v1:')) continue
     if((prior.legacyGroups||[]).every(group=>parseIngredientLine(group[0]).kind==='note'))continue
     const sources = new Set((prior.legacyGroups || []).map(group => group[0]))

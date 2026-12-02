@@ -189,3 +189,72 @@ test('invalid optional source metadata is reviewable and does not erase otherwis
   const models=recipeIngredientModel({ingredientSource:'unknown future data',ingredients:['salt']})
   assert.equal(models.length,2);assert.equal(models[0].kind,'unresolved');assert.equal(models[1].kind,'ingredient')
 })
+
+test('preview-observed food classes share categorization without losing dietary qualifiers',()=>{
+  for(const [raw,category] of [['1 whole cucumber','Produce'],['2 eggs','Dairy'],['gluten-free rolled oats','Pantry'],['mayonnaise','Pantry'],['Dijon mustard','Pantry'],['sun-dried tomatoes','Pantry']]) {
+    const model=parseIngredientLine(raw)
+    assert.equal(model.kind,'ingredient',raw);assert.equal(model.category,category,raw)
+    assert.equal(list({ingredients:[raw]})[0].category,category)
+  }
+  assert.equal(parseIngredientLine('gluten-free rolled oats').identity,'gluten-free rolled oats')
+  assert.equal(pantryHasIngredient('gluten-free rolled oats',['rolled oats']),false)
+})
+test('form extraction preserves compound food names and meaningful independent forms',()=>{
+  for(const raw of ['sun-dried tomatoes','freeze-dried strawberries','dry-roasted almonds','stone-ground mustard','fresh-cut spinach','cold-pressed olive oil']) {
+    const model=parseIngredientLine(raw)
+    assert.equal(model.kind,'ingredient',raw)
+    assert.ok(model.name.includes(raw.replace(/tomatoes$/,'tomato')),raw)
+    assert.equal(model.form.state,'unknown',raw)
+    assert.equal(model.form.texture,'unknown',raw)
+    assert.equal(model.source.text,raw)
+  }
+  assert.equal(parseIngredientLine('dried tomatoes').form.state,'dried')
+  assert.equal(parseIngredientLine('ground mustard').form.texture,'ground')
+  assert.notEqual(ingredientMatchKey(parseIngredientLine('sun-dried tomatoes')),ingredientMatchKey(parseIngredientLine('tomatoes')))
+  assert.equal(list({ingredients:['1 tbsp sun-dried tomatoes','2 tablespoons sun-dried tomatoes']})[0].label,'3 tbsp sun-dried tomato')
+})
+test('actual requiring recipes exclude olive oil and garlic and restore them when Pantry changes',()=>{
+  const plan=meals(['2 tablespoons olive oil','2 cloves garlic, minced','1 lemon','garlic powder','lemon juice'])
+  const before=buildShoppingList(plan)
+  const checked=visible(before).find(i=>i.label.includes('olive oil'))
+  const hidden=rebuildShoppingList(before,plan,plan,['olive oil','garlic'])
+  assert.equal(visible(hidden).length,3)
+  assert.ok(visible(hidden).some(i=>i.label.includes('garlic powder')))
+  const restored=rebuildShoppingList(hidden,plan,plan,[])
+  assert.equal(visible(restored).length,5)
+  assert.equal(isShoppingItemChecked(visible(restored).find(i=>i.label.includes('olive oil')),[checked.key]),true)
+  const recommendation=getPantryRecipeMatch(plan[0].meal,['olive oil','garlic'])
+  assert.equal(recommendation.matchedCount,2)
+})
+test('food-class precedence preserves compound categories rather than matching individual words',()=>{
+  for(const [raw,category] of [['egg noodles','Pantry'],['cucumber sauce','Pantry'],['oat milk','Dairy'],['mustard greens','Produce'],['butter beans','Pantry'],['gluten-free all-purpose flour','Pantry']])assert.equal(parseIngredientLine(raw).category,category,raw)
+})
+test('correcting a compound identity preserves prior preview checks and removal markers',()=>{
+  const plan=meals(['1 tbsp sun-dried tomatoes'])
+  const previous=buildShoppingList(plan),old=visible(previous)[0]
+  old.key='shopping:v1:'+JSON.stringify(['dried sun- tomato','tbsp','1'])
+  old.label='1 tbsp dried sun- tomato';old.comparison.identity='dried sun- tomato'
+  const restored=rebuildShoppingList(previous,plan,plan)
+  assert.equal(visible(restored).length,1)
+  assert.equal(isShoppingItemChecked(visible(restored)[0],[old.key]),true)
+  old.userRemoved=true
+  let removed=rebuildShoppingList(previous,plan,plan)
+  assert.equal(visible(removed).length,0)
+  removed=rebuildShoppingList(JSON.parse(JSON.stringify(removed)),plan,plan)
+  assert.equal(visible(removed).length,0)
+  assert.equal(visible(restoreRemovedShoppingItems(removed,plan)).length,1)
+})
+test('original failing beef fixture retains preparation notes without grocery rows or false purchased foods',()=>{
+  const recipe={id:7,ingredients:corpus.legacy},models=recipeIngredientModel(recipe)
+  for(const phrase of ['cut into 1-inch strips','or to taste','for garnish']) {
+    assert.ok(models.some(m=>m.notes.includes(phrase)),phrase)
+    assert.equal(list(recipe).some(i=>i.label.includes(phrase)),false,phrase)
+  }
+  const legacyPlan=meals(corpus.legacy.split(',').map(s=>s.trim()))
+  const old=buildPreviewV1ShoppingList(legacyPlan)
+  const fragments=all(old).filter(i=>['cut into 1-inch strips (1)','or to taste (1)','for garnish (1)'].includes(i.label))
+  assert.equal(fragments.length,3)
+  const upgraded=rebuildShoppingList(old,legacyPlan,meals(corpus.legacy))
+  assert.equal(visible(upgraded).some(i=>isShoppingItemChecked(i,fragments.map(f=>f.key))),false)
+  assert.equal(recipe.ingredients,corpus.legacy)
+})

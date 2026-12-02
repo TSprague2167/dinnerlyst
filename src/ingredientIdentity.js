@@ -1,8 +1,8 @@
 // Compatibility facade: all live identity parsing delegates to model v2.
-import { parseIngredientLine, identityName } from './ingredientModel.js'
+import { parseIngredientLine, identityName, countNames } from './ingredientModel.js'
 import { exactQuantity, quantityNumber, unitMeasure } from './ingredientUnits.js'
 export { cleanText as cleanIngredientText } from './ingredientModel.js'
-export const countNames=['lemon','lime','onion','egg','potato','tomato','carrot','avocado']
+export { countNames } from './ingredientModel.js'
 export const plurals={potato:'potatoes',tomato:'tomatoes'}
 export function parseAmount(value) {const q=exactQuantity(value);return q?quantityNumber(q):null}
 export function canonicalIngredient(value) {

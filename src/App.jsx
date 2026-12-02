@@ -2631,8 +2631,8 @@ if (!saved || !ownsAccount(owner)) return
   const items = entries.filter(isShoppingItemVisible)
   return (
   items.length > 0 && (
-    <section className="shopping-group" key={category} aria-label={category === "Meat" ? "Meat & Seafood" : category}>
-      <header className="shopping-group-heading"><h3>{category === "Meat" ? "Meat & Seafood" : category}</h3><span>{items.length} {items.length === 1 ? "item" : "items"}</span></header>
+    <section className="shopping-group" key={category} aria-label={category === "Meat" ? "Meat & Seafood" : category === "Dairy" ? "Dairy & Eggs" : category}>
+      <header className="shopping-group-heading"><h3>{category === "Meat" ? "Meat & Seafood" : category === "Dairy" ? "Dairy & Eggs" : category}</h3><span>{items.length} {items.length === 1 ? "item" : "items"}</span></header>
 
       {items.map((ingredient) => (
         <div className="shopping-item" key={shoppingRemovalKey(ingredient)}>

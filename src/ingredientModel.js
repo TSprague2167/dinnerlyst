@@ -2,7 +2,7 @@ import { exactQuantity, quantityTextInput, quantitySignature, canonicalUnit, lea
 import { ingredientCategory } from './ingredientCategories.js'
 export const INGREDIENT_MODEL_VERSION=2
 export const cleanText=value=>typeof value==='string'?value.replace(/\u00a0/g,' ').trim().replace(/\s+/g,' '):''
-const countNames=['lemon','lime','onion','egg','potato','tomato','carrot','avocado']
+export const countNames=['lemon','lime','onion','egg','potato','tomato','carrot','avocado','cucumber']
 const plurals={potatoes:'potato',tomatoes:'tomato'}
 const prepWords='diced|chopped|minced|sliced|cubed|shredded|grated|peeled|crushed|divided|undrained|drained|rinsed|trimmed|seeded|beaten|softened|melted|juiced|zested|halved|quartered|thawed|packed'
 const notePattern=new RegExp(`^(?:(?:finely|roughly|thinly|freshly) )?(?:${prepWords})(?: (?:finely|roughly|thinly))?$|^(?:cut|chop|slice|dice|grate|shred) (?:into|in|to)\\b.*$|^(?:or )?(?:to taste|as needed)$|^for (?:garnish|serving|topping)$|^(?:bone-in|boneless|optional)$`,'i')
@@ -64,9 +64,10 @@ function foodIdentity(value) {
   while(prefix.test(name))name=name.replace(prefix,(_m,action)=>{preparation.push(action);return ''})
   for(const note of notes) {const match=note.match(new RegExp(`\\b(${prepWords})\\b`));if(match)preparation.push(match[1]);else if(/^(?:cut|chop|slice|dice|grate|shred) /i.test(note))preparation.push(note)}
   name=name.replace(/^freshly (?=ground\b)/,'')
-  name=name.replace(/\b(fresh|dried|frozen|canned|cooked|raw)\b/g,(_m,state)=>{states.add(state);form.state=state;return ''})
-  name=name.replace(/\b(powder|ground)\b/g,(_m,texture)=>{form.texture=texture;return ''})
-  name=name.replace(/\b(juice|zest)\b/g,(_m,part)=>{parts.add(part);form.part=part;return ''})
+  // A form must be a standalone token: hyphenated compounds are food identity.
+  name=name.replace(/(^|\s)(fresh|dried|frozen|canned|cooked|raw)(?=\s|$)/g,(_m,space,state)=>{states.add(state);form.state=state;return space})
+  name=name.replace(/(^|\s)(powder|ground)(?=\s|$)/g,(_m,space,texture)=>{form.texture=texture;return space})
+  name=name.replace(/(^|\s)(juice|zest)(?=\s|$)/g,(_m,space,part)=>{parts.add(part);form.part=part;return space})
   // Whole is a count modifier; medium/small/large remain size information in preparation.
   name=name.replace(/^(?:whole|medium|small|large) /,match=>{preparation.push(match.trim());return ''})
   name=cleanText(name).replace(/\bcloves?$/, '').trim()
