@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { supabase, initialAuthCallbackType } from './supabase'
+import { supabase, initialAuthCallbackType, initialRecoveryContext } from './supabase'
 import './App.css'
+import { recoveryRedirectUrl, recoveryErrorMessage, recoverySessionExpired } from './passwordRecovery'
 import { loadFavorites, saveFavorites, shuffledRecipeIds, swipeAction } from './discovery'
 import { discardLegacyCaches, loadPlannerCache, persistPlannerCache, nextAccountOwner, isCurrentAccount } from './accountState'
 import { getPantryRecipeMatch } from './pantry'
@@ -55,6 +56,15 @@ function App() {
   const ownsAccount = useCallback(owner => isCurrentAccount(owner, accountRef.current), [])
   const [authReady, setAuthReady] = useState(false)
   const [authLoadError, setAuthLoadError] = useState(null)
+  const [recoveryRequested, setRecoveryRequested] = useState(initialRecoveryContext.requested)
+  const [recoveryUserId, setRecoveryUserId] = useState(null)
+  const [recoverySucceeded, setRecoverySucceeded] = useState(false)
+  const [forgotPassword, setForgotPassword] = useState(false)
+  const [resetEmail, setResetEmail] = useState("")
+  const [resetStatus, setResetStatus] = useState(null)
+  const resetOperation = useRef(null)
+  const recoveryActive = Boolean(userId && recoveryUserId === userId && !initialRecoveryContext.error)
+  const pendingRecoveryCleanup = useRef(initialRecoveryContext.requested)
   const pendingAuthCallback = useRef(initialAuthCallbackType)
   const [passwordSetupUserId, setPasswordSetupUserId] = useState(null)
   const [newPassword, setNewPassword] = useState("")
@@ -157,6 +167,10 @@ const [editingRecipeId, setEditingRecipeId] = useState(null)
       const previous = accountRef.current
       // A delayed update/refresh must not restore the account that was just left.
       if ((event === "USER_UPDATED" || event === "TOKEN_REFRESHED") && nextId !== previous.userId) return
+      if (pendingRecoveryCleanup.current) {
+        pendingRecoveryCleanup.current = false
+        cleanRecoveryUrl()
+      }
       const callbackType = pendingAuthCallback.current
       pendingAuthCallback.current = null
       const owner = nextAccountOwner(previous, nextId)
@@ -164,6 +178,12 @@ const [editingRecipeId, setEditingRecipeId] = useState(null)
         accountRef.current = owner
         pendingGenerateScroll.current = null
         passwordSetupOperation.current = null
+        setRecoveryUserId(null)
+        setRecoverySucceeded(false)
+        resetOperation.current = null
+        setResetStatus(null)
+        setResetEmail("")
+        setForgotPassword(false)
         setPasswordSetupUserId(null)
         setNewPassword("")
         setConfirmPassword("")
@@ -236,7 +256,13 @@ const [editingRecipeId, setEditingRecipeId] = useState(null)
       }
       const invitedNeedsPassword = nextSession?.user.invited_at &&
         nextSession.user.user_metadata?.password_setup_complete !== true
-      if (nextId && (invitedNeedsPassword || event === "PASSWORD_RECOVERY" || callbackType === "recovery" ||
+      if (event === "PASSWORD_RECOVERY" && nextId && !initialRecoveryContext.error) {
+        setRecoveryRequested(true)
+        setRecoveryUserId(nextId)
+        setRecoverySucceeded(false)
+        cleanRecoveryUrl()
+      }
+      if (nextId && (invitedNeedsPassword || (event === "PASSWORD_RECOVERY" && !initialRecoveryContext.error) ||
         (callbackType === "invite" && nextSession.user.user_metadata?.password_setup_complete !== true))) {
         setPasswordSetupUserId(nextId)
       }
@@ -251,6 +277,7 @@ const [editingRecipeId, setEditingRecipeId] = useState(null)
     }).catch((error) => {
       if (!active || authEventReceived) return
       setAuthLoadError(error.message)
+      if (pendingRecoveryCleanup.current) { pendingRecoveryCleanup.current = false; cleanRecoveryUrl() }
       setAuthReady(true)
     })
 
@@ -1039,9 +1066,51 @@ const pantryMatches = recipes
       ? restoreRemovedShoppingItems(previous, weeklyMealsRef.current,
         pantrySnapshotRef.current.userId === owner.userId ? pantrySnapshotRef.current.items : []) : previous)
   }
+  function cleanRecoveryUrl(done = false) {
+    // No callback tokens or provider error descriptions remain in the address bar.
+    window.history.replaceState(null, "", window.location.pathname + (done ? "" : "?auth=recovery"))
+  }
+  function closeRecoveryRequest() {
+    resetOperation.current = null
+    setResetStatus(null)
+    setResetEmail("")
+    setForgotPassword(false)
+    setRecoveryRequested(false)
+    setRecoveryUserId(null)
+    setPasswordSetupUserId(null)
+    setPasswordSetupStatus(null)
+    setNewPassword("")
+    setConfirmPassword("")
+    cleanRecoveryUrl(true)
+  }
+  async function requestPasswordReset(event) {
+    event.preventDefault()
+    if (resetOperation.current) return
+    const email = resetEmail.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setResetStatus({ status: "error", message: "Enter a valid email address." })
+      return
+    }
+    const operation = {}
+    resetOperation.current = operation
+    setResetStatus({ status: "sending" })
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: recoveryRedirectUrl(window.location.origin),
+      })
+      if (resetOperation.current !== operation) return
+      if (error) throw error
+      setResetEmail("")
+      setResetStatus({ status: "sent" })
+    } catch (error) {
+      if (resetOperation.current === operation) setResetStatus({ status: "error", message: recoveryErrorMessage(error, true) })
+    } finally {
+      if (resetOperation.current === operation) resetOperation.current = null
+    }
+  }
   async function completePasswordSetup() {
     const owner = plannerOwner
-    if (!owner?.userId || !ownsAccount(owner) || !passwordSetupRequired || passwordSetupOperation.current) return
+    if (!owner?.userId || !ownsAccount(owner) || !passwordSetupRequired || passwordSetupOperation.current || (recoveryRequested && !recoveryActive)) return
     if (newPassword.length < 8) {
       setPasswordSetupStatus({ status: "error", message: "Use at least 8 characters for your password." })
       return
@@ -1050,17 +1119,19 @@ const pantryMatches = recipes
       setPasswordSetupStatus({ status: "error", message: "Passwords do not match." })
       return
     }
+    const recovering = recoveryRequested && recoveryActive
+    const needsMarker = !recovering || Boolean(session.user.invited_at && session.user.user_metadata?.password_setup_complete !== true)
     const operation = {}
     passwordSetupOperation.current = operation
     setPasswordSetupStatus({ status: "saving" })
     try {
       const { data, error } = await supabase.auth.updateUser({
         password: newPassword,
-        data: { password_setup_complete: true },
+        ...(needsMarker ? { data: { password_setup_complete: true } } : {}),
       })
       if (!ownsAccount(owner) || passwordSetupOperation.current !== operation) return
       if (error) throw error
-      if (data.user?.id !== owner.userId || data.user.user_metadata?.password_setup_complete !== true) {
+      if (data.user?.id !== owner.userId || (needsMarker && data.user.user_metadata?.password_setup_complete !== true)) {
         throw new Error("Could not complete password setup. Please try again.")
       }
       setSession(current => current?.user.id === owner.userId ? { ...current, user: data.user } : current)
@@ -1068,15 +1139,44 @@ const pantryMatches = recipes
       setNewPassword("")
       setConfirmPassword("")
       setPasswordSetupStatus(null)
+      if (recovering) { setRecoverySucceeded(true); cleanRecoveryUrl(true) }
     } catch (error) {
       if (!ownsAccount(owner) || passwordSetupOperation.current !== operation) return
-      setPasswordSetupStatus({ status: "error", message: error.message || "Could not set your password. Please try again." })
+      if (recovering && recoverySessionExpired(error)) {
+        setRecoveryUserId(null)
+        setNewPassword("")
+        setConfirmPassword("")
+      }
+      setPasswordSetupStatus({ status: "error", message: recoveryErrorMessage(error) })
     } finally {
       if (passwordSetupOperation.current === operation) passwordSetupOperation.current = null
     }
   }
   if (!authReady || (session && (plannerOwner?.userId !== userId))) {
     return <div className="app" role="status">Loading Dinnerlyst…</div>
+  }
+  if (forgotPassword || (recoveryRequested && !recoveryActive && authReady)) {
+    const sending = resetStatus?.status === "sending"
+    return <div className="app"><section className="card auth-card recovery-card">
+      <h1>{recoveryRequested ? "Reset link unavailable" : "Forgot your password?"}</h1>
+      <p>{recoveryRequested ? "This link is invalid, expired, already used, or no longer available after a refresh. Request a new link to continue securely." : "Enter your account email and we’ll send a secure password-reset link."}</p>
+      <form className="form" noValidate onSubmit={requestPasswordReset}>
+        <label htmlFor="reset-email">Email address</label>
+        <input id="reset-email" type="email" autoComplete="email" required disabled={sending}
+          value={resetEmail} onChange={event => setResetEmail(event.target.value)} />
+        <button className="primary-button" type="submit" disabled={sending}>{sending ? "Sending…" : "Send reset email"}</button>
+        {resetStatus?.status === "sent" && <p role="status">If an account exists for that email, a password-reset link has been requested. Check your inbox and spam folder. Use the newest link.</p>}
+        {sending && <p role="status">Requesting your reset email…</p>}
+        {resetStatus?.status === "error" && <p role="alert">{resetStatus.message}</p>}
+      </form>
+      <button type="button" className="secondary-button" disabled={sending} onClick={closeRecoveryRequest}>{session ? "Back to Dinnerlyst" : "Back to login"}</button>
+    </section></div>
+  }
+  if (recoveryRequested && recoverySucceeded) {
+    return <div className="app"><section className="card auth-card recovery-card">
+      <h1>Password updated</h1><p>Your new password is ready. Use it the next time you sign in.</p>
+      <button className="primary-button" type="button" onClick={() => { setRecoveryRequested(false); setRecoverySucceeded(false); setRecoveryUserId(null) }}>Continue to Dinnerlyst</button>
+    </section></div>
   }
   if (authLoadError) {
     return <div className="app" role="alert">
@@ -1087,9 +1187,9 @@ const pantryMatches = recipes
   if (session && passwordSetupRequired) {
     const saving = passwordSetupStatus?.status === "saving"
     return <div className="app">
-      <section className="card auth-card">
-        <h1>Set Your Password</h1>
-        <p>Choose a password to finish setting up your account. Use at least 8 characters.</p>
+      <section className="card auth-card recovery-card">
+        <h1>{recoveryRequested ? "Reset Your Password" : "Set Your Password"}</h1>
+        <p>{recoveryRequested ? "Choose your new password. Use at least 8 characters, and meet any stronger account password requirements." : "Choose a password to finish setting up your account. Use at least 8 characters."}</p>
         <form className="form" noValidate onSubmit={event => { event.preventDefault(); return completePasswordSetup() }}>
           <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <label htmlFor="setup-password">Password</label>
@@ -1153,6 +1253,7 @@ const pantryMatches = recipes
             <button className="secondary-button" onClick={signUp}>
               Sign Up
             </button>
+            <button type="button" className="forgot-password-link" onClick={() => { setForgotPassword(true); setResetEmail(authEmail); setAuthPassword(""); setResetStatus(null) }}>Forgot password?</button>
           </div>
         </section>
       </div>

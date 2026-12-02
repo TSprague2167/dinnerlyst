@@ -8,6 +8,7 @@ import * as ingredients from '../src/ingredients.js'
 import * as pantry from '../src/pantry.js'
 import * as shoppingDisplay from '../src/shoppingDisplay.js'
 import * as discovery from '../src/discovery.js'
+import * as recovery from '../src/passwordRecovery.js'
 
 const recipe = (id, name = `Recipe ${id}`) => ({ id, name, ingredients: ['eggs'], instructions: '' })
 const plan = id => ({ weeklyMeals: [{ day: 'Monday', meal: recipe(id) }], shoppingList: { Other: ['paper towels'] }, lockedDays: ['Monday'] })
@@ -68,10 +69,11 @@ test('successful reconciliation clears unavailable recipes and preserves assignm
 // Exercise the actual App handlers/effects without a browser or live Supabase.
 // JSX is compiled using the project's existing build dependency; hooks and network
 // completion are deterministic so responses can arrive in arbitrary account order.
-function appHarness(storage = memoryStorage(), weekday = null, callbackType = null, reducedMotion = false) {
+function appHarness(storage = memoryStorage(), weekday = null, callbackType = null, reducedMotion = false, recoveryState = { requested: callbackType === 'recovery', error: false }) {
   const hooks = [], requests = [], alerts = [], confirmations = [], scrollRequests = []
   const initialSession = deferred()
   const mountedRefs = new Set()
+  const historyWrites = []
   let confirmResult = true
   let index = 0, dirty = true, tree, snapshot, listener, effects = [], reloads = 0
   const same = (a, b) => a && b && a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
@@ -104,6 +106,7 @@ function appHarness(storage = memoryStorage(), weekday = null, callbackType = nu
       signOut: () => request({ table: 'auth', method: 'logout' }),
       signInWithPassword: () => request({ table: 'auth', method: 'login' }),
       signUp: () => request({ table: 'auth', method: 'signup' }),
+      resetPasswordForEmail: (email, options) => request({table:'auth',method:'resetPasswordForEmail',email,options}),
     },
     from(table) {
       const details = { table, method: 'select', constraints: {} }
@@ -124,11 +127,11 @@ function appHarness(storage = memoryStorage(), weekday = null, callbackType = nu
     storage: { from: () => ({ upload: path => request({ table: 'images', method: 'upload', path }), getPublicUrl: path => ({ data: { publicUrl: path } }) }) },
   }
   let source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8').replace(/^import .*\n/gm, '').replace('export default App', '')
-  source = source.replace('  if (!authReady ||', '  observe({ favoriteIds, favoritesError, discoveryQueue, discoveryRecipe, discover, libraryCollection, session, weeklyMeals, shoppingList, lockedDays, recipes, recipeName, ingredientRows, instructions, dietTags, selectedCategories, editingRecipeId, recipeUrl, imageUrl, imageFile, viewingRecipe, expandedRecipeId, swapOptions, pantryItems, checkedShoppingItems, onboardingAnswers, onboardingStep, searchTerm, pantrySearch, activeTab, selectedCategory, swipingDay, preferredDinnerCount, recommendationTarget, changeDinnerCount, addDinner, removeDinner, toggleDayLock, generateWeeklyMeals, regenerateMeal, cookTonight, getRecipes, addRecipe, importRecipeFromUrl, deleteRecipe, beginRecipeEdit, cancelRecipeEdit, recipeSaving, logout, recipeLoad, pantryLoad, checkedLoad, importing, changePantryItem, changeShoppingCheck, loadPantryItems, loadCheckedShoppingItems, passwordSetupRequired, passwordSetupStatus, completePasswordSetup, newPassword, confirmPassword });\n  if (!authReady ||')
-  const helpers = { ...account, ...shopping, ...ingredients, ...pantry, ...shoppingDisplay, ...discovery }
+  source = source.replace('  if (!authReady ||', '  observe({ favoriteIds, favoritesError, discoveryQueue, discoveryRecipe, discover, libraryCollection, session, weeklyMeals, shoppingList, lockedDays, recipes, recipeName, ingredientRows, instructions, dietTags, selectedCategories, editingRecipeId, recipeUrl, imageUrl, imageFile, viewingRecipe, expandedRecipeId, swapOptions, pantryItems, checkedShoppingItems, onboardingAnswers, onboardingStep, searchTerm, pantrySearch, activeTab, selectedCategory, swipingDay, preferredDinnerCount, recommendationTarget, changeDinnerCount, addDinner, removeDinner, toggleDayLock, generateWeeklyMeals, regenerateMeal, cookTonight, getRecipes, addRecipe, importRecipeFromUrl, deleteRecipe, beginRecipeEdit, cancelRecipeEdit, recipeSaving, logout, recipeLoad, pantryLoad, checkedLoad, importing, changePantryItem, changeShoppingCheck, loadPantryItems, loadCheckedShoppingItems, recoveryRequested, recoveryActive, recoverySucceeded, resetStatus, requestPasswordReset, passwordSetupRequired, passwordSetupStatus, completePasswordSetup, newPassword, confirmPassword });\n  if (!authReady ||')
+  const helpers = { ...account, ...shopping, ...ingredients, ...pantry, ...shoppingDisplay, ...discovery, ...recovery }
   const code = transformSync('App.jsx', source, { jsx: { runtime: 'classic' } }).code
-  const App = new Function('React', 'useState', 'useRef', 'useEffect', 'useCallback', 'initialAuthCallbackType', 'supabase', 'observe', 'window', 'alert', 'Date', ...Object.keys(helpers), code + '\nreturn App')(
-    React, React.useState, React.useRef, React.useEffect, React.useCallback, callbackType, supabase, value => { snapshot = value }, { matchMedia: query => ({ matches: reducedMotion && query === '(prefers-reduced-motion: reduce)' }), localStorage: storage, location: { reload() { reloads++ } }, confirm(message) { confirmations.push(message); return confirmResult } }, message => alerts.push(message), class extends Date { toLocaleDateString(...args) { return weekday || super.toLocaleDateString(...args) } }, ...Object.values(helpers))
+  const App = new Function('React', 'useState', 'useRef', 'useEffect', 'useCallback', 'initialAuthCallbackType', 'initialRecoveryContext', 'supabase', 'observe', 'window', 'alert', 'Date', ...Object.keys(helpers), code + '\nreturn App')(
+    React, React.useState, React.useRef, React.useEffect, React.useCallback, callbackType, recoveryState, supabase, value => { snapshot = value }, { matchMedia: query => ({ matches: reducedMotion && query === '(prefers-reduced-motion: reduce)' }), localStorage: storage, history: { replaceState(_state, _title, url) { historyWrites.push(url) } }, location: { origin:'https://dinnerlyst.com',pathname:'/', reload() { reloads++ } }, confirm(message) { confirmations.push(message); return confirmResult } }, message => alerts.push(message), class extends Date { toLocaleDateString(...args) { return weekday || super.toLocaleDateString(...args) } }, ...Object.values(helpers))
   function flush() {
     let iterations = 0
     while (dirty) {
@@ -171,7 +174,7 @@ function appHarness(storage = memoryStorage(), weekday = null, callbackType = nu
     await pump()
   }
   flush()
-  return { storage, requests, alerts, confirmations, scrollRequests, setConfirm(value) { confirmResult = value }, flush, pump, emit, emitSession, resolveInitialSession: initialSession.resolve, ready, nodes, get state() { return snapshot }, get reloads() { return reloads } }
+  return { storage, requests, alerts, historyWrites, confirmations, scrollRequests, setConfirm(value) { confirmResult = value }, flush, pump, emit, emitSession, resolveInitialSession: initialSession.resolve, ready, nodes, get state() { return snapshot }, get reloads() { return reloads } }
 }
 
 test('actual App restores A/B independently, clears drafts/photos/checks, and preserves same-user refresh', async () => {
@@ -1676,7 +1679,7 @@ test('client import uses a longer bounded timeout and preserves the draft when t
 })
 
 const invitedUser = { invited_at: '2026-10-01T00:00:00Z', user_metadata: { favorite_color: 'green' } }
-const passwordHeading = app => app.nodes().some(node => node.type === 'h1' && nodeText(node) === 'Set Your Password')
+const passwordHeading = app => app.nodes().some(node => node.type === 'h1' && ['Set Your Password','Reset Your Password'].includes(nodeText(node)))
 function enterSetupPasswords(app, password = 'Beta-password-123', confirmation = password) {
   app.nodes().find(node => node.props?.id === 'setup-password').props.onChange({ target: { value: password } })
   app.nodes().find(node => node.props?.id === 'setup-confirm-password').props.onChange({ target: { value: confirmation } })
@@ -1782,8 +1785,8 @@ test('PASSWORD_RECOVERY opens setup even with a completion marker; normal refres
   assert.equal(app.state.onboardingStep, 0)
 })
 
-test('captured recovery/invite intent gates a restored initial session before onboarding', async () => {
-  for (const callbackType of ['invite', 'recovery']) {
+test('captured invite intent gates a restored initial session before onboarding', async () => {
+  for (const callbackType of ['invite']) {
     const app = appHarness(memoryStorage(), null, callbackType)
     app.resolveInitialSession({ data: { session: { user: { id: 'A' } } }, error: null })
     await app.pump()
@@ -1821,8 +1824,8 @@ test('callback intent is captured before SDK initialization without retaining in
   const source = readFileSync(new URL('../src/supabase.js', import.meta.url), 'utf8').replace(/^import .*\n/gm, '').replaceAll('export const ', 'const ')
   for (const type of ['invite', 'recovery', 'signup']) {
     const fakeWindow = { location: { hash: `#access_token=DO_NOT_RETAIN&refresh_token=DO_NOT_RETAIN&type=${type}`, search: '' } }
-    const result = new Function('createClient', 'window', source + '\nreturn { initialAuthCallbackType }')(
-      () => { fakeWindow.location.hash = ''; return {} }, fakeWindow)
+    const result = new Function('createClient', 'window', 'recoveryContext', source + '\nreturn { initialAuthCallbackType }')(
+      () => { fakeWindow.location.hash = ''; return {} }, fakeWindow, recovery.recoveryContext)
     assert.deepEqual(result, { initialAuthCallbackType: type === 'signup' ? null : type })
     assert.equal(JSON.stringify(result).includes('DO_NOT_RETAIN'), false)
   }
@@ -2736,4 +2739,122 @@ test('canonical Pantry exclusion and migrated checks survive actual App refresh 
   request.resolve({error:null});await removing;await refreshed.pump()
   assert.ok(Object.values(refreshed.state.shoppingList).flat().filter(shopping.isShoppingItemVisible).some(x=>x.label==='3 lemons'))
   assert.deepEqual(refreshed.state.checkedShoppingItems,oldChecks)
+})
+
+function resetEmailForm(app, email = 'tester@example.test') {
+  const field=app.nodes().find(n=>n.props?.id==='reset-email')
+  field.props.onChange({target:{value:email}});app.flush()
+  return app.nodes().find(n=>n.type==='form').props.onSubmit({preventDefault(){}})
+}
+test('Forgot password requests the current-origin recovery URL without login or account enumeration', async()=>{
+  const app=appHarness();app.resolveInitialSession({data:{session:null},error:null});await app.pump()
+  clickButton(app,'Forgot password?')
+  assert.ok(nodeText(app.nodes()).includes('Forgot your password?'))
+  const sending=resetEmailForm(app,'  tester@example.test  ');await app.pump()
+  const req=latestRequest(app,'auth','resetPasswordForEmail')
+  assert.equal(req.email,'tester@example.test')
+  assert.deepEqual(req.options,{redirectTo:'https://dinnerlyst.com/?auth=recovery'})
+  await app.state.requestPasswordReset({preventDefault(){}})
+  assert.equal(app.requests.filter(r=>r.method==='resetPasswordForEmail').length,1)
+  req.resolve({error:null});await sending;await app.pump()
+  assert.ok(nodeText(app.nodes()).includes('If an account exists'))
+  assert.equal(app.requests.some(r=>r.method==='login'||r.method==='signup'||r.method==='updateUser'),false)
+  assert.equal(app.nodes().find(n=>n.props?.id==='reset-email').props.value,'')
+})
+test('reset form validates email and sanitizes rate-limit/network errors',async()=>{
+  const app=appHarness();app.resolveInitialSession({data:{session:null},error:null});await app.pump();clickButton(app,'Forgot password?')
+  await resetEmailForm(app,'bad');await app.pump()
+  assert.ok(nodeText(app.nodes()).includes('Enter a valid email'))
+  assert.equal(app.requests.length,0)
+  for(const error of [{status:429,message:'SECRET_TOKEN'},{message:'SECRET_TOKEN'}]){
+    const sending=resetEmailForm(app);await app.pump();latestRequest(app,'auth','resetPasswordForEmail').resolve({error})
+    await sending;await app.pump()
+    assert.equal(nodeText(app.nodes()).includes('SECRET_TOKEN'),false)
+    assert.ok(nodeText(app.nodes()).includes(error.status===429?'Too many attempts':'Could not send'))
+  }
+})
+test('reset request completion cannot replace a newer signed-in account UI',async()=>{
+  const app=appHarness();app.resolveInitialSession({data:{session:null},error:null});await app.pump();clickButton(app,'Forgot password?')
+  const sending=resetEmailForm(app);await app.pump();const req=latestRequest(app,'auth','resetPasswordForEmail')
+  await app.ready('B');req.resolve({error:null});await sending;await app.pump()
+  assert.equal(app.state.resetStatus,null);assert.equal(app.state.session.user.id,'B')
+  assert.equal(nodeText(app.nodes()).includes('If an account exists'),false)
+})
+test('route/type alone and callback errors cannot authorize a password change using an existing session',async()=>{
+  for(const error of [false,true]){
+    const app=appHarness(memoryStorage(),null,'recovery',false,{requested:true,error})
+    app.resolveInitialSession({data:{session:{user:{id:'B'}}},error:null});await app.pump()
+    assert.ok(nodeText(app.nodes()).includes('Reset link unavailable'))
+    assert.equal(app.state.recoveryActive,false)
+    await app.state.completePasswordSetup();await app.pump()
+    assert.equal(app.requests.some(r=>r.method==='updateUser'),false)
+    if(error){app.emitSession('PASSWORD_RECOVERY',{user:{id:'B'}});assert.equal(app.state.recoveryActive,false)}
+  }
+})
+test('verified recovery changes only the password, handles USER_UPDATED ordering and shows success',async()=>{
+  const app=appHarness(memoryStorage(),null,'recovery');app.emitSession('PASSWORD_RECOVERY',{user:{id:'A'}});await app.pump()
+  assert.ok(nodeText(app.nodes()).includes('Reset Your Password'));enterSetupPasswords(app)
+  const saving=submitSetupPassword(app);await app.pump();const req=latestRequest(app,'auth','updateUser')
+  assert.deepEqual(req.payload,{password:'Beta-password-123'})
+  app.emitSession('USER_UPDATED',{user:{id:'A'}})
+  assert.equal(app.state.recoverySucceeded,false)
+  req.resolve({data:{user:{id:'A'}},error:null});await saving;await app.pump()
+  assert.ok(nodeText(app.nodes()).includes('Password updated'))
+  assert.equal(app.state.newPassword,'');assert.equal(app.state.confirmPassword,'')
+  assert.equal(app.requests.some(r=>r.method==='upsert'||r.method==='insert'||r.method==='delete'),false)
+})
+test('expired recovery update clears password fields and requires a fresh link',async()=>{
+  const app=appHarness();app.emitSession('PASSWORD_RECOVERY',{user:{id:'A'}});await app.pump();enterSetupPasswords(app)
+  const saving=submitSetupPassword(app);await app.pump()
+  latestRequest(app,'auth','updateUser').resolve({data:{user:null},error:{status:401,code:'session_not_found',message:'PRIVATE ERROR'}})
+  await saving;await app.pump()
+  assert.ok(nodeText(app.nodes()).includes('Reset link unavailable'))
+  assert.equal(app.state.newPassword,'');assert.equal(app.state.confirmPassword,'')
+  assert.equal(nodeText(app.nodes()).includes('PRIVATE ERROR'),false)
+})
+test('weak/reused-password and network failures leave recovery retryable with sanitized errors',async()=>{
+  const app=appHarness();app.emitSession('PASSWORD_RECOVERY',{user:{id:'A'}});await app.pump()
+  for(const code of ['weak_password','same_password','unknown']){
+    enterSetupPasswords(app);const saving=submitSetupPassword(app);await app.pump()
+    latestRequest(app,'auth','updateUser').resolve({data:{user:null},error:{code,message:'PRIVATE ERROR'}})
+    await saving;await app.pump()
+    assert.equal(app.state.recoveryActive,true)
+    assert.equal(app.state.newPassword,'Beta-password-123')
+    assert.equal(nodeText(app.nodes()).includes('PRIVATE ERROR'),false)
+    assert.ok(app.nodes().some(n=>n.props?.role==='alert'))
+  }
+})
+test('recovery sign-out and account switching revoke UI authorization and discard stale completions',async()=>{
+  const app=appHarness();app.emitSession('PASSWORD_RECOVERY',{user:{id:'A'}});await app.pump();enterSetupPasswords(app)
+  const saving=submitSetupPassword(app);await app.pump();const req=latestRequest(app,'auth','updateUser')
+  await app.ready('B');req.resolve({data:{user:{id:'A'}},error:null});await saving;await app.pump()
+  assert.equal(app.state.session.user.id,'B');assert.equal(app.state.recoveryActive,false);assert.equal(app.state.recoverySucceeded,false)
+  assert.equal(app.state.newPassword,'')
+  assert.ok(nodeText(app.nodes()).includes('Reset link unavailable'))
+})
+test('refresh of recovery URL without a fresh verified event fails closed instead of trusting a cached login',async()=>{
+  const app=appHarness(memoryStorage(),null,null,false,{requested:true,error:false})
+  app.resolveInitialSession({data:{session:{user:{id:'A'}}},error:null});await app.pump()
+  assert.ok(nodeText(app.nodes()).includes('Reset link unavailable'))
+  assert.equal(app.requests.some(r=>r.method==='updateUser'),false)
+})
+
+test('leaving an expired recovery flow does not reopen a password form on the cached account',async()=>{
+  const app=appHarness();app.emitSession('PASSWORD_RECOVERY',{user:{id:'A'}});await app.pump();enterSetupPasswords(app)
+  const saving=submitSetupPassword(app);await app.pump()
+  latestRequest(app,'auth','updateUser').resolve({data:{user:null},error:{status:401}})
+  await saving;await app.pump();clickButton(app,'Back to Dinnerlyst')
+  assert.equal(app.state.recoveryRequested,false)
+  assert.equal(app.state.passwordSetupRequired,false)
+  assert.equal(passwordHeading(app),false)
+})
+
+test('INITIAL_SESSION also scrubs failed recovery URL details, only once; normal refresh cannot restore the route',async()=>{
+  const app=appHarness(memoryStorage(),null,null,false,{requested:true,error:true})
+  app.emitSession('INITIAL_SESSION',{user:{id:'A'}});await app.pump()
+  assert.deepEqual(app.historyWrites,['/?auth=recovery'])
+  assert.ok(nodeText(app.nodes()).includes('Reset link unavailable'))
+  clickButton(app,'Back to Dinnerlyst')
+  app.emitSession('TOKEN_REFRESHED',{user:{id:'A'}});await app.pump()
+  assert.deepEqual(app.historyWrites,['/?auth=recovery','/'])
 })

@@ -1765,3 +1765,12 @@ select:focus {
 
 .discovery h2, .discovery h3 { color: #293a30; }
 .discovery-page .app-header { min-width: 0; }
+
+/* Auth-only recovery forms; no planner/library styling changes. */
+.recovery-card .form { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.recovery-card .form fieldset { display: flex; flex-direction: column; gap: 12px; }
+.recovery-card input { box-sizing: border-box; width: 100%; min-width: 0; }
+.recovery-card p { overflow-wrap: anywhere; }
+.forgot-password-link { background: transparent; color: #2e5144; text-decoration: underline; min-height: 44px; }
+.forgot-password-link:focus-visible { outline: 3px solid #2e5144; outline-offset: 3px; }
+.recovery-card h1 { font-size: clamp(1.75rem, 6vw, 2.4rem); line-height: 1.15; margin: 0 0 16px; overflow-wrap: anywhere; }

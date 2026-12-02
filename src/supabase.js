@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { recoveryContext } from './passwordRecovery'
 
 const supabaseUrl = 'https://qjlrqgefocsputtstgdl.supabase.co'
 const supabaseKey = 'sb_publishable_EYLK1iarZoRp2tMia2TB0A_gxtzp2CZ'
@@ -10,5 +11,7 @@ export const initialAuthCallbackType = (() => {
     new URLSearchParams(window.location.search).get('type')
   return type === 'invite' || type === 'recovery' ? type : null
 })()
+
+export const initialRecoveryContext = recoveryContext(typeof window === 'undefined' ? null : window.location)
 
 export const supabase = createClient(supabaseUrl, supabaseKey)
