@@ -1,19 +1,16 @@
-import { getIngredientRows, formatIngredient } from './ingredients.js'
-
-import { parseIngredientText } from './ingredientIdentity.js'
-
+import { parseIngredientLine, recipeIngredientModel, ingredientMatchKey } from './ingredientModel.js'
 export function normalizePantryName(value) {
-  return typeof value === 'string' ? parseIngredientText(value).name : ''
+  return typeof value === 'string' ? ingredientMatchKey(parseIngredientLine(value)) || '' : ''
 }
 export function pantryHasIngredient(ingredient, pantryNames = []) {
-  const name = normalizePantryName(ingredient)
-  return Boolean(name) && pantryNames.some(item => normalizePantryName(item) === name)
+  const name=normalizePantryName(ingredient)
+  return Boolean(name)&&pantryNames.some(item=>normalizePantryName(item)===name)
 }
 
 // Pantry cards use ingredient names for matching and formatted rows for display.
 export function getPantryRecipeMatch(recipe, pantryNames = []) {
-  const rows = getIngredientRows(recipe)
-  const missingRows = rows.filter(row => !pantryHasIngredient(row.ingredient, pantryNames))
+  const rows = recipeIngredientModel(recipe).filter(row => row.kind !== 'note')
+  const missingRows = rows.filter(row => row.kind !== 'ingredient' || !pantryHasIngredient(row.source.text, pantryNames))
   const totalCount = rows.length
   const matchedCount = totalCount - missingRows.length
   return {
@@ -21,6 +18,6 @@ export function getPantryRecipeMatch(recipe, pantryNames = []) {
     matchedCount,
     totalCount,
     matchPercentage: totalCount ? Math.round(matchedCount / totalCount * 100) : 0,
-    missingIngredients: missingRows.map(formatIngredient),
+    missingIngredients: missingRows.map(row => row.source.text),
   }
 }

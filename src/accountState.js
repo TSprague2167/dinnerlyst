@@ -1,4 +1,5 @@
 export const plannerCacheKey = userId => `dinnerlyst:user:${userId}:planner:v1`
+export const ingredientCacheBackupKey = userId => `dinnerlyst:user:${userId}:planner:ingredients-v1-backup`
 export const emptyPlanner = () => ({ weeklyMeals: [], shoppingList: {}, lockedDays: [] })
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -33,7 +34,7 @@ export function loadPlannerCache(storage, userId) {
         ? { preferredDinnerCount: value.preferredDinnerCount } : {}),
     }
   } catch { /* Ignore invalid or inaccessible caches. */ }
-  try { storage.removeItem(plannerCacheKey(userId)) } catch { /* Storage can be unavailable. */ }
+  // Invalid/unknown cache data is ignored, never destroyed by a reader.
   return emptyPlanner()
 }
 export function nextAccountOwner(current, userId) {
@@ -44,7 +45,24 @@ export function isCurrentAccount(owner, current) {
 }
 export function persistPlannerCache(storage, owner, current, planner) {
   if (!owner?.userId || !isCurrentAccount(owner, current)) return false
-  const value = { version: 1, userId: owner.userId, ...planner }
+  const value = { version: 1, userId: owner.userId, ...planner, ingredientModelVersion: 2 }
   if (!validPlannerCache(value, owner.userId)) return false
-  try { storage.setItem(plannerCacheKey(owner.userId), JSON.stringify(value)); return true } catch { return false }
+  try {
+    const key=plannerCacheKey(owner.userId),raw=storage.getItem(key)
+    if(raw) {
+      const previous=JSON.parse(raw)
+      if(!validPlannerCache(previous,owner.userId))return false
+      if(previous.ingredientModelVersion!=null && ![1,2].includes(previous.ingredientModelVersion))return false
+      if(previous.ingredientModelVersion!==2) {
+        const backupKey=ingredientCacheBackupKey(owner.userId),existing=storage.getItem(backupKey)
+        if(existing && !validPlannerCache(JSON.parse(existing),owner.userId))return false
+        if(!existing) {
+          storage.setItem(backupKey,raw)
+          if(storage.getItem(backupKey)!==raw)return false
+        }
+      }
+    }
+    storage.setItem(key,JSON.stringify(value))
+    return true
+  } catch { return false }
 }

@@ -7,7 +7,7 @@ import { discardLegacyCaches, loadPlannerCache, persistPlannerCache, nextAccount
 import { getPantryRecipeMatch } from './pantry'
 import { refreshWeeklyMeals, rebuildShoppingList, asShoppingItem, isShoppingItemChecked, shoppingCheckIdentities, shoppingRemovalKey, isShoppingItemVisible, removeShoppingItem, restoreRemovedShoppingItems, addMissingShoppingItems, shoppingContainsIngredient } from './shoppingList'
 import { shoppingDisplayLabel, shoppingDisplayGroups } from './shoppingDisplay'
-import { emptyIngredientRow, getIngredientRows, formatIngredient, rowsFromIngredientStrings, validateIngredientRows } from './ingredients'
+import { emptyIngredientRow, getIngredientRows, formatIngredient, validateIngredientRows } from './ingredients'
 
 
 const allergySafeTags = [
@@ -115,6 +115,7 @@ function App() {
   const pantrySnapshotRef = useRef({ userId: null, items: [] })
   const [weeklyMeals, setWeeklyMeals] = useState([])
   const [planFeedback, setPlanFeedback] = useState(null)
+  const [plannerCacheError, setPlannerCacheError] = useState(null)
   const weeklyMealsRef = useRef(weeklyMeals)
   const [lockedDays, setLockedDays] = useState([])
   const [preferredDinnerCount, setPreferredDinnerCount] = useState(4)
@@ -149,6 +150,7 @@ const [onboardingAnswers, setOnboardingAnswers] = useState(defaultOnboardingAnsw
   const [selectedCategories, setSelectedCategories] = useState([])
 
   const currentShoppingItems = Object.values(shoppingList).flat().filter(isShoppingItemVisible)
+  const shoppingReviewItems = Object.values(shoppingList).flat().map(asShoppingItem).filter(item => item.needsReview && !item.userRemoved)
   const checkedShoppingCount = currentShoppingItems.filter((item) =>
     isShoppingItemChecked(item, checkedShoppingItems)
   ).length
@@ -252,6 +254,7 @@ const [editingRecipeId, setEditingRecipeId] = useState(null)
         setPreferredDinnerCount(planner.preferredDinnerCount ?? (planner.weeklyMeals.length ? 7 : 4))
         setRecommendationTarget("")
         setPlanFeedback(null)
+        setPlannerCacheError(null)
         if (nextId) setPlannerOwner(owner)
       }
       const invitedNeedsPassword = nextSession?.user.invited_at &&
@@ -353,7 +356,8 @@ useEffect(() => {
   useEffect(() => {
     if (!plannerOwner || !ownsAccount(plannerOwner)) return
     weeklyMealsRef.current = weeklyMeals
-    persistPlannerCache(plannerStorage(), plannerOwner, accountRef.current, { weeklyMeals, shoppingList, lockedDays, preferredDinnerCount })
+    const saved = persistPlannerCache(plannerStorage(), plannerOwner, accountRef.current, { weeklyMeals, shoppingList, lockedDays, preferredDinnerCount })
+    setPlannerCacheError(saved ? null : "Your planner could not be saved safely on this device. The previous saved copy has been kept. Keep this page open and check browser storage before refreshing.")
   }, [weeklyMeals, shoppingList, lockedDays, preferredDinnerCount, plannerOwner, ownsAccount])
 
   useEffect(() => {
@@ -460,6 +464,7 @@ useEffect(() => {
           diet_tags: recipe.diet_tags || [],
           image_url: recipe.image_url || "",
           instructions: recipe.instructions || "",
+          ingredientSource: recipe.ingredientSource || { ingredients: recipe.ingredients, ...(recipe.structured_ingredients !== undefined ? { structured_ingredients: recipe.structured_ingredients } : {}) },
           structured_ingredients: rows,
           ingredients: rows.map(formatIngredient),
         }
@@ -562,7 +567,7 @@ async function importRecipeFromUrl() {
     })
     if (!ownsAccount(owner) || recipeDraftGeneration.current !== generation) return
     if (error || !data || typeof data !== "object") throw new Error("Could not import that recipe.")
-    const importedRows = rowsFromIngredientStrings(data.ingredients)
+    const importedRows = getIngredientRows({ ingredients: data.ingredients })
     // Only a successful import replaces the draft; imports always create new recipes.
     resetRecipeDraft()
     setRecipeName(data.name || "")
@@ -1664,6 +1669,7 @@ if (!saved || !ownsAccount(owner)) return
 }
   return (
     <div className={`app signed-in-app ${activeTab === "planner" ? "plan-page" : activeTab === "recipes" ? "library-page" : activeTab === "shopping" ? "shopping-page" : activeTab === "pantry" ? "pantry-page" : activeTab === "mix-it-up" ? "discovery-page" : ""}`}>
+      {plannerCacheError && <p role="alert">{plannerCacheError}</p>}
       <header className="hero app-header">
         <div className="app-brand">
           <h1>Dinnerlyst</h1>
@@ -2615,6 +2621,11 @@ if (!saved || !ownsAccount(owner)) return
               <button type="button" className="small-button" onClick={restoreShoppingEntries}>Restore removed items</button>
             </div>
           )}
+          {shoppingReviewItems.length > 0 && <details className="shopping-review">
+            <summary>{shoppingReviewItems.length} ingredient {shoppingReviewItems.length === 1 ? "entry needs" : "entries need"} review</summary>
+            <p>These entries were kept exactly as written and are not included in grocery totals. Check the original recipe before shopping.</p>
+            <ul>{shoppingReviewItems.map(item => <li key={item.key}>{item.sourceRecipe ? `${item.sourceRecipe}: ` : ""}{item.label}{isShoppingItemChecked(item, checkedShoppingItems) ? " (previously checked)" : ""} — {item.reviewReason || "The original entry could not be interpreted safely."}</li>)}</ul>
+          </details>}
           <div className="shopping-groups">
           {shoppingDisplayGroups(shoppingList).map(([category, entries]) => {
   const items = entries.filter(isShoppingItemVisible)

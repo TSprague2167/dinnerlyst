@@ -21,7 +21,7 @@ test('both structured schemas excluded before aggregation; remaining quantities 
   assert.equal(visible(buildShoppingList(oilMeals))[0].label,'5 tbsp olive oil')
   assert.deepEqual(visible(buildShoppingList(oilMeals,['olive oil'])),[])
   const mixed = [...oilMeals,meal([{amount:'1/2',unit:'cup',ingredient:'rice'},{quantity:1.5,unit:'cup',item:'rice'}])]
-  assert.deepEqual(visible(buildShoppingList(mixed,['olive oil'])).map(item=>item.label),['2 cup rice'])
+  assert.deepEqual(visible(buildShoppingList(mixed,['olive oil'])).map(item=>item.label),['2 cups rice'])
 })
 
 test('legacy strings retain opaque labels while known quantity/unit prefixes allow Pantry exclusion', () => {
@@ -32,9 +32,9 @@ test('legacy strings retain opaque labels while known quantity/unit prefixes all
 
 test('pantry add/remove preserves extras, quantities, checked identities and legacy aliases across refresh', () => {
   const generated=buildShoppingList(oilMeals)
-  generated.Other[0].legacyGroups.forEach(group=>group.push('olive oil (2)'))
+  generated.Pantry[0].legacyGroups.forEach(group=>group.push('olive oil (2)'))
   generated.Other.push({key:'paper towels',label:'paper towels',extra:true,legacyGroups:[['paper towels']]})
-  const original=generated.Other[0]
+  const original=generated.Pantry[0]
   const checked=[original.key,'olive oil (2)','paper towels']
   const hidden=rebuildShoppingList(generated,oilMeals,oilMeals,['olive oil'])
   assert.deepEqual(visible(hidden).map(item=>item.label),['paper towels'])
@@ -110,7 +110,7 @@ test('Pantry comparison never uses substring matches or strips unrecognized ingr
   for (const [name, pantryName] of [
     ['garlic powder', 'garlic'], ['1 tsp garlic powder', 'garlic'], ['3 cloves garlic powder', 'garlic'],
     ['rice vinegar', 'rice'], ['2 cups rice vinegar', 'rice'], ['cauliflower rice', 'rice'], ['1 cup cauliflower rice', 'rice'],
-    ['3 bunches garlic', 'garlic'], ['3 garlic', 'garlic'], ['cloves garlic', 'garlic'],
+    ['3 bushels-unknown garlic', 'garlic'], ['3 garlic', 'garlic'], ['cloves garlic', 'garlic'],
     ['1/0 tsp garlic', 'garlic'], ['five cloves garlic', 'garlic'], ['12 grain bread', 'bread'],
   ]) assert.equal(pantryHasIngredient(name, [pantryName]), false, name)
 })
@@ -127,14 +127,14 @@ test('garlic generated entries hide and restore unchanged labels/keys/checked al
   const garlic = generated.filter(item => item.label.includes('garlic'))
   assert.equal(garlic.length, 2)
   assert.ok(garlic.some(item => item.label === 'garlic — 11 cloves'))
-  assert.ok(garlic.some(item => item.label === 'garlic cloves (1)'))
-  assert.equal(generated.find(item => item.label.includes('rice')).label, '3 cup rice')
+  assert.ok(garlic.some(item => item.label === 'garlic (1)'))
+  assert.equal(generated.find(item => item.label.includes('rice')).label, '3 cups rice')
   const extra = { key: '3 cloves garlic', label: '3 cloves garlic', extra: true, legacyGroups: [['3 cloves garlic']] }
   original.Other.push(extra)
   const checked = [...garlic.map(item => item.key), extra.key]
   const before = JSON.stringify(meals)
   const hidden = rebuildShoppingList(original, meals, meals, ['garlic'])
-  assert.deepEqual(visible(hidden).map(item => item.label).sort(), ['3 cup rice', '3 cloves garlic'].sort())
+  assert.deepEqual(visible(hidden).map(item => item.label).sort(), ['3 cups rice', '3 cloves garlic'].sort())
   assert.equal(visible(hidden).find(item => item.extra).key, extra.key)
   assert.equal(isShoppingItemChecked(visible(hidden).find(item => item.extra), checked), true)
   assert.equal(JSON.stringify(meals), before, 'comparison must not mutate recipe quantities or source text')
@@ -145,7 +145,7 @@ test('garlic generated entries hide and restore unchanged labels/keys/checked al
     assert.equal(isShoppingItemChecked(result, checked), true)
     assert.deepEqual(shoppingCheckIdentities(result), shoppingCheckIdentities(item))
   }
-  assert.equal(visible(restored).find(item => item.label.includes('rice')).label, '3 cup rice')
+  assert.equal(visible(restored).find(item => item.label.includes('rice')).label, '3 cups rice')
   assert.ok(visible(restored).some(item => item.extra && item.label === '3 cloves garlic'))
 })
 
@@ -173,15 +173,15 @@ test('structured removals ignore aggregate quantity but preserve ingredient/unit
 })
 
 test('legacy removals use exact source text, survive occurrence-count changes, and do not use Pantry aliases', () => {
-  const oldMeals = [{ meal: { ingredients: ['garlic to taste', 'garlic cloves'] } }]
-  const moreMeals = [...oldMeals, { meal: { ingredients: ['garlic to taste'] } }]
+  const oldMeals = [{ meal: { ingredients: ['garlic vinegar', 'garlic cloves'] } }]
+  const moreMeals = [...oldMeals, { meal: { ingredients: ['garlic vinegar'] } }]
   const previous = buildShoppingList(oldMeals)
-  const target = allItems(previous).find(item => item.label === 'garlic to taste (1)')
+  const target = allItems(previous).find(item => item.label === 'garlic vinegar (1)')
   const removed = removeShoppingItem(previous, target)
   const rebuilt = rebuildShoppingList(removed, oldMeals, moreMeals)
-  assert.ok(allItems(rebuilt).some(item => item.label === 'garlic to taste (2)' && item.userRemoved))
-  assert.deepEqual(removalVisible(rebuilt).map(item => item.label), ['garlic cloves (1)'])
-  assert.notEqual(shoppingRemovalKey(target), shoppingRemovalKey(allItems(previous).find(item => item.label === 'garlic cloves (1)')))
+  assert.ok(allItems(rebuilt).some(item => item.label === 'garlic vinegar (2)' && item.userRemoved))
+  assert.deepEqual(removalVisible(rebuilt).map(item => item.label), ['garlic (1)'])
+  assert.notEqual(shoppingRemovalKey(target), shoppingRemovalKey(allItems(previous).find(item => item.label === 'garlic (1)')))
 })
 
 test('manual and unclassified extras use exact keys and persist removals even with no planned recipes', () => {
@@ -233,10 +233,10 @@ test('Add Missing restores matching removed extras and generated sources without
   previous.Other.push({ key: 'Bread', label: 'Bread', extra: true, userRemoved: true })
   let restored = addMissingShoppingItems(previous, ['3 cloves garlic', 'Bread'], meals)
   assert.deepEqual(removalVisible(restored).map(item => item.label).sort(), ['garlic — 3 cloves', 'Bread'].sort())
-  assert.ok(allItems(restored).some(item => item.label === '2 cup rice' && item.userRemoved))
+  assert.ok(allItems(restored).some(item => item.label === '2 cups rice' && item.userRemoved))
   assert.equal(shoppingContainsIngredient(restored, '3 cloves garlic'), true)
   assert.equal(shoppingContainsIngredient(restored, 'Bread'), true)
-  assert.equal(shoppingContainsIngredient(restored, '2 cup rice'), false)
+  assert.equal(shoppingContainsIngredient(restored, '2 cups rice'), false)
   restored = addMissingShoppingItems(restored, ['3 cloves garlic', 'Bread'], meals)
   assert.equal(removalVisible(restored).length, 2)
   const pantryHidden = addMissingShoppingItems(previous, ['3 cloves garlic'], meals, ['garlic'])

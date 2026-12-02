@@ -1,3 +1,4 @@
+import { ingredientSources } from './ingredientModel.js'
 export const emptyIngredientRow = () => ({ amount: "", unit: "", ingredient: "" })
 
 export function validateIngredientRows(input) {
@@ -40,22 +41,5 @@ export function normalizeStructuredIngredients(input) {
 }
 
 export function getIngredientRows(recipe) {
-  const structured = normalizeStructuredIngredients(recipe.structured_ingredients)
-  if (structured) return structured
-
-  // Preserve the existing legacy comma/modifier handling without guessing quantities.
-  if (Array.isArray(recipe.ingredients)) return rowsFromIngredientStrings(recipe.ingredients)
-  const parts = (typeof recipe.ingredients === "string" ? recipe.ingredients : "")
-    .split(",").map((item) => item.trim()).filter(Boolean)
-  const modifiers = ["diced", "chopped", "minced", "sliced", "cubed", "shredded",
-    "divided", "to taste", "bone-in", "boneless", "peeled", "crushed"]
-  const combined = []
-  parts.forEach((part) => {
-    if (modifiers.includes(part.toLowerCase()) && combined.length) {
-      combined[combined.length - 1] += `, ${part}`
-    } else {
-      combined.push(part)
-    }
-  })
-  return rowsFromIngredientStrings(combined)
+  return ingredientSources(recipe).map(source => source.row || { amount: "", unit: "", ingredient: source.text })
 }

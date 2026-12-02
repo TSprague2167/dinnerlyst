@@ -1,7 +1,7 @@
 // Frozen pre-normalization renderer, used only to recognize historical cached labels.
 // Never generate a new shopping list with this compatibility helper.
 import { formatIngredient, normalizeStructuredIngredients } from './ingredients.js'
-import { parseAmount } from './ingredientIdentity.js'
+import { parseAmount } from './ingredientLegacyV1.js'
 const clean = (value) => value.trim().replace(/\s+/g, ' ')
 const unitAliases = {
   pound: 'lb', pounds: 'lb', lbs: 'lb', lb: 'lb',

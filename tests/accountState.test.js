@@ -1350,7 +1350,7 @@ test('successful deletion cleans one/multiple assignments and locks, recalculate
     assert.ok(shortageText(app).includes('was removed from'))
     assert.equal(shortageText(app).includes('Dinner 1 is locked.'), false)
     const visible = Object.values(app.state.shoppingList).flat().filter(item => !item.pantryHidden)
-    assert.deepEqual(visible.map(item => item.label).sort(), ['2 cup rice', '1 tbsp oil', 'paper towels'].sort())
+    assert.deepEqual(visible.map(item => item.label).sort(), ['2 cups rice', '1 tbsp oil', 'paper towels'].sort())
     assert.deepEqual(app.state.checkedShoppingItems, checks)
     assert.equal(shopping.isShoppingItemChecked(visible.find(item => item.label === '1 tbsp oil'), checks), true)
     assert.equal(shopping.isShoppingItemChecked(visible.find(item => item.label === 'paper towels'), checks), true)
@@ -2090,7 +2090,7 @@ test('UI removals survive Regenerate/Generate quantity changes and full cache re
   clickButton(reloaded, '🛒 Shop')
   assert.equal(shoppingRows(reloaded).some(row => nodeText(row).includes('garlic')), false)
   assert.ok(shoppingRow(reloaded, 'Bread'))
-  assert.ok(shoppingRow(reloaded, '2 cup rice'))
+  assert.ok(shoppingRow(reloaded, '2 cups rice'))
   clickButton(reloaded, 'Restore removed items')
   assert.ok(shoppingRow(reloaded, 'garlic — 10 cloves'))
   assertPlannerCacheMatches(reloaded)
@@ -2440,12 +2440,12 @@ test('adding and removing dinners rebuilds quantities while preserving extras, c
   const checked=[...app.state.checkedShoppingItems],writes=app.requests.length
   clickButton(app,'🍽 Plan');app.state.addDinner();app.flush()
   let visible=Object.values(app.state.shoppingList).flat().filter(shopping.isShoppingItemVisible)
-  assert.ok(visible.some(item=>item.label==='3 cup rice'))
+  assert.ok(visible.some(item=>item.label==='3 cups rice'))
   assert.equal(visible.some(item=>/salt/i.test(item.label)),false)
   assert.deepEqual(app.state.checkedShoppingItems,checked)
   assert.ok(shopping.isShoppingItemChecked(visible.find(item=>item.label==='paper towels'),checked))
-  assert.equal(shopping.isShoppingItemChecked(visible.find(item=>item.label==='3 cup rice'),checked),false,'changed quantities are not silently marked checked')
-  clickButton(app,'🛒 Shop');trashShoppingRow(app,'3 cup rice');clickButton(app,'🍽 Plan')
+  assert.equal(shopping.isShoppingItemChecked(visible.find(item=>item.label==='3 cups rice'),checked),false,'changed quantities are not silently marked checked')
+  clickButton(app,'🛒 Shop');trashShoppingRow(app,'3 cups rice');clickButton(app,'🍽 Plan')
   const added=app.state.weeklyMeals[1].day
   app.state.removeDinner(added);app.flush()
   const marker=Object.values(app.state.shoppingList).flat().find(item=>item.label==='1 cup rice')
@@ -2704,7 +2704,7 @@ test('discovery unavailable state does not expose stale cards or allow actions',
 test('canonical Pantry exclusion and migrated checks survive actual App refresh and account switching', async () => {
   const { buildPreviousShoppingList } = await import('../src/shoppingLegacy.js')
   const target={...recipe(991,'Lemon oregano supper'),user_id:null,categories:[],diet_tags:[],image_url:'',ingredients:[],structured_ingredients:[
-    {amount:'1',unit:'tbsp',ingredient:'Oregano'}, {amount:'2',unit:'tsp',ingredient:'dried oregano'},
+    {amount:'1',unit:'tbsp',ingredient:'Dried oregano'}, {amount:'2',unit:'tsp',ingredient:'dried oregano'},
     {amount:'1',unit:'whole',ingredient:'Lemon'}, {amount:'2',unit:'whole',ingredient:'whole lemons'},
     {amount:'1',unit:'tbsp',ingredient:'lemon juice'}]}
   target.ingredients=target.structured_ingredients.map(ingredients.formatIngredient)
@@ -2721,7 +2721,7 @@ test('canonical Pantry exclusion and migrated checks survive actual App refresh 
     assert.deepEqual(visible.map(x=>x.label).sort(),['5 tsp dried oregano','1 tbsp lemon juice'].sort())
     assert.equal(shopping.isShoppingItemChecked(visible.find(x=>x.label.includes('oregano')),app.state.checkedShoppingItems),true)
     assert.deepEqual(app.state.lockedDays,['Monday'])
-    assert.deepEqual(app.state.weeklyMeals,meals)
+    assert.deepEqual(app.state.weeklyMeals,[{...meals[0],meal:{...target,ingredientSource:{ingredients:target.ingredients,structured_ingredients:target.structured_ingredients}}}])
     assert.equal(app.requests.filter(x=>x.method!=='select').length,0,'normalization must not rewrite remote data')
   }
   const app=appHarness(storage);await restoreA(app)
@@ -2857,4 +2857,55 @@ test('INITIAL_SESSION also scrubs failed recovery URL details, only once; normal
   clickButton(app,'Back to Dinnerlyst')
   app.emitSession('TOKEN_REFRESHED',{user:{id:'A'}});await app.pump()
   assert.deepEqual(app.historyWrites,['/?auth=recovery','/'])
+})
+
+test('model v2 upgrades an actual App legacy cache losslessly, preserving sources, checks, extras and account isolation',async()=>{
+  const {buildPreviewV1ShoppingList}=await import('../src/shoppingPreviewV1.js')
+  const pantryModel=JSON.parse(readFileSync(new URL('./fixtures/ingredient-corpus.json',import.meta.url)))
+  const target={...recipe(992,'Observed Parmesan supper'),user_id:null,structured_ingredients:[],instructions:'Keep these original instructions.',ingredients:pantryModel.parmesan}
+  const dinner=[{day:'Sunday',meal:target}],previous=buildPreviewV1ShoppingList(dinner)
+  previous.Other.push({key:'manual:paper',label:'Paper towels',extra:true})
+  const raw=JSON.stringify({version:1,userId:'A',weeklyMeals:dinner,shoppingList:previous,lockedDays:['Sunday'],preferredDinnerCount:4})
+  const storage=memoryStorage();storage.setItem(account.plannerCacheKey('A'),raw)
+  const app=appHarness(storage);await app.ready('A',[target])
+  assert.equal(storage.getItem(account.ingredientCacheBackupKey('A')),raw)
+  assert.deepEqual(app.state.recipes[0].ingredientSource,{ingredients:pantryModel.parmesan,structured_ingredients:[]})
+  assert.equal(app.state.weeklyMeals[0].meal.instructions,target.instructions)
+  const cheese=Object.values(app.state.shoppingList).flat().find(i=>i.label==='7/12 cup grated parmesan cheese')
+  assert.ok(cheese);assert.deepEqual(app.state.lockedDays,['Sunday']);assert.equal(app.state.preferredDinnerCount,4)
+  clickButton(app,'🛒 Shop')
+  const checking=app.nodes(shoppingRow(app,cheese.label)).find(n=>n.props?.type==='checkbox').props.onChange({target:{checked:true}})
+  await app.pump();const req=latestRequest(app,'checked_shopping_items','insert')
+  assert.equal(req.payload.user_id,'A');assert.equal(req.payload.item_name,cheese.key)
+  req.resolve({error:null});await checking;await app.pump()
+  const adding=app.state.changePantryItem('grated parmesan cheese');await app.pump()
+  latestRequest(app,'pantry_items','insert').resolve({error:null});await adding;await app.pump()
+  assert.deepEqual(Object.values(app.state.shoppingList).flat().filter(shopping.isShoppingItemVisible).map(i=>i.label),['Paper towels'])
+  const refreshed=appHarness(storage);await refreshed.ready('A',[target],{},['grated parmesan cheese'])
+  assert.equal(storage.getItem(account.ingredientCacheBackupKey('A')),raw)
+  const remove=refreshed.state.changePantryItem('grated parmesan cheese',true);await refreshed.pump()
+  latestRequest(refreshed,'pantry_items','delete').resolve({error:null});await remove;await refreshed.pump()
+  assert.ok(Object.values(refreshed.state.shoppingList).flat().some(i=>i.key===cheese.key&&shopping.isShoppingItemVisible(i)))
+  await refreshed.ready('B',[target]);assert.equal(refreshed.state.weeklyMeals.length,0)
+  assert.deepEqual(refreshed.state.pantryItems,[]);assert.equal(storage.getItem(account.ingredientCacheBackupKey('B')),null)
+})
+test('actual Shop renders ambiguous data in a collapsed review disclosure, without false grocery/check totals',async()=>{
+  const target={...recipe(993,'Ambiguous supper'),ingredients:['salt to taste','2 tablespoons butter or olive oil','for garnish'],user_id:null}
+  const app=await bestApp({library:[target],meals:[{day:'Monday',meal:target}]})
+  clickButton(app,'🛒 Shop')
+  assert.equal(shoppingRows(app).length,1)
+  const disclosure=app.nodes().find(n=>n.type==='details'&&n.props.className==='shopping-review')
+  assert.ok(disclosure);assert.equal(disclosure.props.open,undefined)
+  assert.ok(nodeText(disclosure).includes('2 tablespoons butter or olive oil'))
+  assert.ok(nodeText(disclosure).includes('not included in grocery totals'))
+  assert.equal(app.requests.some(r=>r.method!=='select'),false)
+})
+test('cache backup failure surfaces a warning and never replaces the original saved App plan',async()=>{
+  const storage=memoryStorage(),old=JSON.stringify({version:1,userId:'A',...plan(87)})
+  storage.setItem(account.plannerCacheKey('A'),old)
+  const set=storage.setItem;storage.setItem=(key,value)=>{if(key===account.ingredientCacheBackupKey('A'))throw Error('full');return set(key,value)}
+  const app=appHarness(storage);await app.ready('A')
+  assert.equal(storage.getItem(account.plannerCacheKey('A')),old)
+  assert.ok(nodeText(app.nodes()).includes('previous saved copy has been kept'))
+  assert.equal(app.state.weeklyMeals[0].meal.id,87)
 })

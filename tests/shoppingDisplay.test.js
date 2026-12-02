@@ -34,9 +34,9 @@ test('targeted categories distinguish fresh ingredients, seasonings and lookalik
     ['fresh garlic','Other','Produce'], ['garlic cloves','Other','Produce'],
     ['4 fillets salmon','Other','Meat'], ['frozen salmon fillets','Other','Meat'],
     ['butter','Dairy','Dairy'], ['red bell pepper','Produce','Produce'],
-    ['garlic butter','Dairy','Dairy'], ['garlic salt','Other','Other'],
-    ['salmon sauce','Pantry','Pantry'], ['tomato paste sauce','Produce','Produce'],
-    ['butter bean salad dressing','Dairy','Dairy'], ['black peppercorn sauce','Pantry','Pantry'],
+    ['garlic butter','Dairy','Dairy'], ['garlic salt','Other','Pantry'],
+    ['salmon sauce','Pantry','Pantry'], ['tomato paste sauce','Produce','Pantry'],
+    ['butter bean salad dressing','Dairy','Pantry'], ['black peppercorn sauce','Pantry','Pantry'],
     ['yellow onion','Produce','Produce'], ['rice','Pantry','Pantry'],
   ]
   for (const [text, original, expected] of cases) assert.equal(shoppingDisplayCategory(generated(text),original),expected,text)
@@ -81,7 +81,7 @@ test('singleton provenance accepts case differences without rewriting stored ing
     const item = Object.values(buildShoppingList([{meal:{structured_ingredients:[{amount:'',unit:'',ingredient:source}]}}])).flat()[0]
     const original = structuredClone(item)
     freeze(item)
-    assert.equal(shoppingDisplayLabel(item), item.label.slice(0, -4))
+    assert.equal(shoppingDisplayLabel(item), item.needsReview ? item.label : item.label.slice(0, -4))
     assert.deepEqual(item, original)
     assert.deepEqual(shoppingCheckIdentities(item), shoppingCheckIdentities(original))
     assert.equal(shoppingRemovalKey(item), shoppingRemovalKey(original))
