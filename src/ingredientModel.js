@@ -1,22 +1,30 @@
 import { exactQuantity, quantityTextInput, quantitySignature, canonicalUnit, leadingUnit } from './ingredientUnits.js'
-import { ingredientCategory } from './ingredientCategories.js'
+import { ingredientClassification } from './ingredientCategories.js'
 export const INGREDIENT_MODEL_VERSION=2
 export const cleanText=value=>typeof value==='string'?value.replace(/\u00a0/g,' ').trim().replace(/\s+/g,' '):''
-export const countNames=['lemon','lime','onion','egg','potato','tomato','carrot','avocado','cucumber']
-const plurals={potatoes:'potato',tomatoes:'tomato'}
+export const countNames=['lemon','lime','onion','egg','potato','tomato','carrot','avocado','cucumber','orange']
+const plurals={potatoes:'potato',tomatoes:'tomato',thighs:'thigh',breasts:'breast',legs:'leg',wings:'wing',drumsticks:'drumstick',chops:'chop',hearts:'heart',dogs:'dog',buns:'bun',peppers:'pepper'}
+export const isCountIngredient = name => countNames.includes(name.split(' ').at(-1)) || /(?:bell pepper|chile pepper|(?:chicken|turkey|duck) (?:thigh|breast|leg|wing|drumstick)|pork chop|lettuce heart|hot dog|hot dog bun)$/.test(name)
+export const pluralIngredient = name => {const words=name.split(' '),last=words.pop();const irregular={potato:'potatoes',tomato:'tomatoes'};return [...words,irregular[last]||last+'s'].join(' ')}
+const spellingAliases={kiebalsa:'kielbasa',keilbasa:'kielbasa',kielbassa:'kielbasa'}
 const prepWords='diced|chopped|minced|sliced|cubed|shredded|grated|peeled|crushed|divided|undrained|drained|rinsed|trimmed|seeded|beaten|softened|melted|juiced|zested|halved|quartered|thawed|packed'
 const notePattern=new RegExp(`^(?:(?:finely|roughly|thinly|freshly) )?(?:${prepWords})(?: (?:finely|roughly|thinly))?$|^(?:cut|chop|slice|dice|grate|shred) (?:into|in|to)\\b.*$|^(?:or )?(?:to taste|as needed)$|^for (?:garnish|serving|topping)$|^(?:bone-in|boneless|optional)$`,'i')
-export const definitePreparation=text=>notePattern.test(cleanText(text))
+const prepAtom=`(?:(?:finely|roughly|thinly|freshly) )?(?:${prepWords})`
+const compoundPreparation=new RegExp(`^${prepAtom}(?: and ${prepAtom})+$`,'i')
+const toolPreparation=new RegExp(`^${prepAtom} (?:on|with|using) (?:a )?(?:microplane|box grater|grater|knife|mandoline)$`,'i')
+const yieldPreparation=new RegExp(String.raw`^${prepAtom} \(about [0-9./ ]+ (?:cups?|tbsp|tsp)\)$`,'i')
+const extraPreparation=/^(?:plus more (?:to taste|for (?:topping|serving|garnish))|more if needed for thinning|plus wedges for serving)$/i
+export const definitePreparation=text=>{const t=cleanText(text);return notePattern.test(t)||compoundPreparation.test(t)||toolPreparation.test(t)||yieldPreparation.test(t)||extraPreparation.test(t)}
 const textOf=value=>typeof value==='string'?value:JSON.stringify(value)??String(value)
 function segments(text) {
-  const parts=[];let start=0,depth=0
+  const parts=[];let start=0,depth=0,unbalanced=false
   for(let i=0;i<text.length;i++) {
     if(text[i]==='(')depth++
-    else if(text[i]===')')depth=Math.max(0,depth-1)
+    else if(text[i]===')'){if(depth===0)unbalanced=true;else depth--}
     else if(text[i]===','&&depth===0){parts.push(text.slice(start,i));start=i+1}
   }
   parts.push(text.slice(start))
-  return {parts,balanced:depth===0}
+  return {parts,balanced:depth===0&&!unbalanced}
 }
 export function splitLegacyIngredients(text) {
   const {parts,balanced}=segments(text),result=[]
@@ -52,7 +60,7 @@ export function ingredientSources(recipe) {
   return raw==null?[]:[{index:0,kind:'unknown',raw,text:textOf(raw),invalid:true}]
 }
 function foodIdentity(value) {
-  let name=cleanText(value).toLowerCase(),preparation=[],notes=[],states=new Set(),parts=new Set(),form={state:'unknown',part:'whole',texture:'unknown'}
+  let name=cleanText(value).toLowerCase().replace(/^(?:(?:boneless|skinless|bone-in|skin-on),?\s+)+/,m=>m.replace(/,/g,'')),preparation=[],notes=[],states=new Set(),parts=new Set(),form={state:'unknown',part:'whole',texture:'unknown'}
   const clauses=segments(name).parts
   name=clauses.shift().trim()
   for(const clause of clauses) {
@@ -70,13 +78,13 @@ function foodIdentity(value) {
   name=name.replace(/(^|\s)(juice|zest)(?=\s|$)/g,(_m,space,part)=>{parts.add(part);form.part=part;return space})
   // Whole is a count modifier; medium/small/large remain size information in preparation.
   name=name.replace(/^(?:whole|medium|small|large) /,match=>{preparation.push(match.trim());return ''})
-  name=cleanText(name).replace(/\bcloves?$/, '').trim()
+  name=cleanText(name).replace(/(\bgarlic) cloves?$/, '$1')
   const words=name.split(' '),last=words.at(-1)
   if(Object.hasOwn(plurals,last))words[words.length-1]=plurals[last]
   else if(countNames.includes(last?.slice(0,-1)))words[words.length-1]=last.slice(0,-1)
-  name=words.join(' ')
+  name=words.map(word=>Object.hasOwn(spellingAliases,word)?spellingAliases[word]:word).join(' ')
   // Fresh is meaningful for herbs and produce, but count preparation does not imply a dry form.
-  return {name,form,preparation:[...new Set(preparation)],notes,uncertain:!name||states.size>1||parts.size>1||/\bor\b|\band\b/.test(name)}
+  return {name,form,preparation:[...new Set(preparation)],notes,uncertain:!name||states.size>1||parts.size>1||(/\bor\b|\band\b/.test(name)&&!/^(?:kosher )?salt and (?:black )?pepper$/.test(name))}
 }
 export function identityName(model) {
   const {name,form}=model.identity?{name:model.identity,form:model.form}:model
@@ -90,8 +98,10 @@ export function parseIngredientLine(value,source={kind:'text',index:0}) {
   }
   const raw=typeof value==='string'?value:textOf(value),text=quantityTextInput(cleanText(raw))
   const base={modelVersion:2,source:{...source,text:raw},quantity:{kind:'unspecified',raw:''},unit:'',package:null,identity:'',form:{state:'unknown',part:'whole',texture:'unknown'},preparation:[],notes:[],category:'Other',status:'parsed'}
-  if(source.invalid || !text)return {...base,kind:'unresolved',status:'needs-review',reason:'The original ingredient could not be interpreted safely.'}
+  if(source.invalid || !text || !segments(text).balanced)return {...base,kind:'unresolved',status:'needs-review',reason:'The original ingredient could not be interpreted safely.'}
   if(definitePreparation(text))return {...base,kind:'note',notes:[raw]}
+  const fruitJuice=text.match(/^juice of ((?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?) (lemons?|limes?|oranges?)(, plus wedges for serving)?$/i)
+  if(fruitJuice){const model=parseIngredientLine(`${fruitJuice[1]} whole ${fruitJuice[2]} juice`+(fruitJuice[3]||''),source);model.source={...source,text:raw};model.quantityBasis='source-fruit';return model}
   let rest=text,quantity=null,unit='',pack=null
   const prefix=rest.match(/^((?:\d+\s+)?\d+\/\d+|(?:\d+(?:\.\d+)?|\.\d+))(?:\s*([-–—]|to)\s*((?:\d+\s+)?\d+\/\d+|(?:\d+(?:\.\d+)?|\.\d+)))?\s+(.+)$/)
   if(prefix) {
@@ -109,28 +119,34 @@ export function parseIngredientLine(value,source={kind:'text',index:0}) {
     }
     const leading=leadingUnit(rest)
     if(leading){unit=leading.unit;rest=leading.rest.replace(/^of /i,'')}
-    else {const suffix=rest.match(/^(.*?)\s+(cubes?|cloves?|fillets?|sprigs?|stalks?|pieces?)$/i);if(suffix){unit=canonicalUnit(suffix[2]);rest=suffix[1]}}
+    else {const clauses=segments(rest).parts,head=clauses.shift();const suffix=head.match(/^(.*?)\s+(cubes?|cloves?|fillets?|sprigs?|stalks?|pieces?)$/i);if(suffix){unit=canonicalUnit(suffix[2]);rest=[suffix[1],...clauses].join(', ')}}
   }
   const food=foodIdentity(rest)
   if(!prefix && (/^[\d¼½¾⅓⅔]/.test(text)||/^(?:a|an|some|few|several)\s/i.test(text)))food.uncertain=true
   if(/^[{\[]|<[^>]+>/.test(rest)||/^(?:mix|stir|cook|serve|bake|fry|add|with|plus|or|for|about|approximately)\b/i.test(rest))food.uncertain=true
   if(unit==='can'&&food.form.state==='unknown')food.form.state='canned'
   const name=identityName(food)
-  if(quantity && !unit && source.kind!=='structured') {
-    const last=food.name.split(' ').at(-1)
-    if(countNames.includes(last)||/bell pepper$/.test(food.name))unit='whole'
-    else return {...base,kind:'unresolved',status:'needs-review',reason:'The quantity has no recognized unit or count basis.'}
+  if(quantity && !unit) {
+    if(isCountIngredient(food.name)&&!/^(?:imperial|uk|british)\b/.test(food.name))unit='whole'
+    else if(source.kind!=='structured')return {...base,kind:'unresolved',status:'needs-review',reason:'The quantity has no recognized unit or count basis.'}
   }
   if(source.row?.unit && !canonicalUnit(source.row.unit))food.uncertain=true
   if(source.row && cleanText(source.row.amount) && !exactQuantity(source.row.amount) && !quantity)food.uncertain=true
   const model={...base,kind:food.uncertain?'unresolved':'ingredient',quantity:quantity||base.quantity,unit,package:pack,identity:food.name,form:food.form,preparation:food.preparation,notes:food.notes,status:food.uncertain?'needs-review':'parsed'}
   if(food.uncertain)model.reason='Keep this entry for review; its ingredient or alternatives are unclear.'
-  model.category=ingredientCategory(food.name,food.form)
+  const classification=ingredientClassification(food.name,food.form)
+  model.category=classification.category
+  model.groceryRequired=classification.groceryRequired
+  model.classificationRule=classification.rule
   model.name=name
   return model
 }
 export function recipeIngredientModel(recipe) {
-  const models=ingredientSources(recipe).map(source=>parseIngredientLine(source.text,{...source,recipeId:recipe.id??null}))
+  const models=ingredientSources(recipe).flatMap(source=>{
+    const parts=source.text.split(/,?\s+plus\s+(?=\d)/i)
+    const expanded=parts.length>1&&segments(source.text).balanced&&parseIngredientLine(parts[0]).kind==='ingredient'&&parts.slice(1).every(part=>{const m=parseIngredientLine(part);return m.kind==='ingredient'&&m.quantity.kind==='exact'&&m.unit})
+    return (expanded?parts:[source.text]).map((text,index)=>parseIngredientLine(text,{...source,...(expanded?{row:null,parentText:source.text,index:`${source.index}:${index}`}:{ }),recipeId:recipe.id??null}))
+  })
   let previous=null
   for(const model of models) {
     if(model.kind==='note') {
@@ -147,5 +163,5 @@ export function ingredientMatchKey(model) {
 export function measurementContext(model) {
   // Preparation affects volume density; package counts cannot lose their size.
   return JSON.stringify([model.package?[quantitySignature(model.package.quantity),model.package.unit]:null,
-    (model.package||['cup','tbsp','tsp','fl oz','ml','l'].includes(model.unit))?[...model.preparation].filter(x=>!['divided','whole','small','large','medium'].includes(x)).sort():[]])
+    (model.package||['cup','pint','tbsp','tsp','fl oz','ml','l'].includes(model.unit))?[...model.preparation].filter(x=>!['divided','whole','small','large','medium'].includes(x)).sort():[]])
 }

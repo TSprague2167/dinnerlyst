@@ -9,7 +9,7 @@ export function pantryHasIngredient(ingredient, pantryNames = []) {
 
 // Pantry cards use ingredient names for matching and formatted rows for display.
 export function getPantryRecipeMatch(recipe, pantryNames = []) {
-  const rows = recipeIngredientModel(recipe).filter(row => row.kind !== 'note')
+  const rows = recipeIngredientModel(recipe).filter(row => row.kind !== 'note' && row.groceryRequired !== false)
   const missingRows = rows.filter(row => row.kind !== 'ingredient' || !pantryHasIngredient(row.source.text, pantryNames))
   const totalCount = rows.length
   const matchedCount = totalCount - missingRows.length

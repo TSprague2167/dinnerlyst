@@ -1,9 +1,9 @@
 import { pantryHasIngredient } from './pantry.js'
-import { recipeIngredientModel, parseIngredientLine, measurementContext } from './ingredientModel.js'
+import { recipeIngredientModel, parseIngredientLine, measurementContext, isCountIngredient, pluralIngredient } from './ingredientModel.js'
 import { rational, exactQuantity, addQuantity, multiplyQuantity, quantityNumber, quantitySignature, formatQuantity, toBaseQuantity, fromBaseQuantity, unitLabel } from './ingredientUnits.js'
 import { ingredientCategory } from './ingredientCategories.js'
 
-import { canonicalIngredient, parseIngredientText, ingredientMeasure, countNames, plurals } from './ingredientIdentity.js'
+import { canonicalIngredient, parseIngredientText, ingredientMeasure } from './ingredientIdentity.js'
 import { buildPreviewV1ShoppingList } from './shoppingPreviewV1.js'
 import { buildPreviousShoppingList } from './shoppingLegacy.js'
 export { parseAmount } from './ingredientIdentity.js'
@@ -43,7 +43,7 @@ export function shoppingRemovalKey(value) {
 }
 export function isShoppingItemVisible(value) {
   const item = asShoppingItem(value)
-  return !item.pantryHidden && !item.userRemoved && !item.note && !item.needsReview
+  return !item.pantryHidden && !item.userRemoved && !item.note && !item.needsReview && !item.cookingInput
 }
 function mapShoppingItems(list, transform) {
   return Object.fromEntries(Object.entries(list).map(([category, entries]) => [category, entries.map(item => transform(asShoppingItem(item)))]))
@@ -76,7 +76,7 @@ export function addMissingShoppingItems(list, missingIngredients, meals, pantryN
   for (const source of missingIngredients) {
     if (!shoppingContainsIngredient(result, source)) {
       const model=parseIngredientLine(source)
-      if(model.kind==='note')continue
+      if(model.kind==='note'||model.groceryRequired===false)continue
       result.Other.push({ ...asShoppingItem(source), extra: true, ...(model.kind==='unresolved'?{needsReview:true,reviewReason:model.reason}:{} ) })
     }
   }
@@ -118,15 +118,18 @@ export function buildShoppingList(meals, pantryNames = [], excludedSources = new
     let label=`${model.name} (${group.count})`
     if(exact) {
       const quantity=formatQuantity(amount),number=quantityNumber(amount)
-      if(model.package)label=`${quantity} ${unit}${number===1?'':'s'} (${model.package.raw}) ${displayName}`
-      else if(unit==='whole'&&countNames.includes(model.identity))label=`${quantity} ${number===1?displayName:plurals[displayName]||displayName+'s'}`
+      if(model.quantityBasis==='source-fruit')label=`${quantity} ${number===1?model.identity:pluralIngredient(model.identity)} for juice`
+      else if(model.package)label=unit==='whole'?`${quantity} (${model.package.raw}) ${number===1?displayName:pluralIngredient(displayName)}`:`${quantity} ${unit}${number===1?'':'s'} (${model.package.raw}) ${displayName}`
+      else if(unit==='whole'&&isCountIngredient(model.identity))label=`${quantity} ${number===1?displayName:pluralIngredient(displayName)}`
       else if(unit==='cube'||unit==='clove')label=`${displayName} — ${quantity} ${unit}${number===1?'':'s'}`
       else label=[quantity,unitLabel(unit,amount),displayName].filter(Boolean).join(' ')
     } else if(model.quantity.kind==='range') {
       const rangeText=`${formatQuantity(fromBaseQuantity(group.minAmount,unit))}–${formatQuantity(fromBaseQuantity(group.maxAmount,unit))}`
-      label=unit==='whole'&&countNames.includes(model.identity)?`${rangeText} ${plurals[displayName]||displayName+'s'}`:`${rangeText} ${unitLabel(unit,fromBaseQuantity(group.maxAmount,unit))} ${displayName}`.replace(/\s+/g,' ')
+      label=unit==='whole'&&isCountIngredient(model.identity)?`${rangeText} ${pluralIngredient(displayName)}`:`${rangeText} ${unitLabel(unit,fromBaseQuantity(group.maxAmount,unit))} ${displayName}`.replace(/\s+/g,' ')
     }
     else if(model.notes.length||prep.length)label=`${displayName}${model.notes.length?' — '+model.notes.join('; '):''}`
+    const extraNotes=[...new Set(group.models.flatMap(m=>m.notes))].filter(note=>/^(?:plus more|more if needed|plus wedges)/i.test(note))
+    if(exact&&extraNotes.length)label+=' — '+extraNotes.join('; ')
     const numeric=exact?quantityText(quantityNumber(amount)):null
     const numericQuantity=exact?exactQuantity(numeric):null
     const simple=exact && numericQuantity && context==='[null,[]]' && quantitySignature(numericQuantity)===quantitySignature(amount)
@@ -136,7 +139,7 @@ export function buildShoppingList(meals, pantryNames = [], excludedSources = new
     const legacyGroups=[...group.texts].map(text=>[text,`${text} (${counts.get(text)})`])
     const sourceCounts=[...group.texts].map(text=>[text,counts.get(text)])
     const comparison={identity:model.name,family:measure.family,context,quantityKind:model.quantity.kind,baseQuantity:exact?quantitySignature(group.amount):null}
-    categories[model.category].push({key,label,legacyGroups,sourceCounts,generated:true,ingredientModelVersion:2,comparison,category:model.category})
+    categories[model.category].push({key,label,legacyGroups,sourceCounts,generated:true,ingredientModelVersion:2,comparison,category:model.category,...(model.groceryRequired===false?{cookingInput:true}:{})})
   }
   categories.Other.push(...auxiliary)
   return categories

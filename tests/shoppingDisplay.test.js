@@ -68,7 +68,7 @@ test('display grouping preserves every visible reference, identity, quantity and
 
 test('regrouping never deduplicates distinct source rows or drops unfamiliar categories', () => {
   const first = generated('black pepper'), second = {...first}
-  const list = freeze({Produce:[first], Other:[second], Special:[{key:'tea',label:'tea',extra:true}]})
+  const list = freeze({Produce:[first], Other:[second], Special:[{key:'unclassified fixture',label:'unclassified fixture',extra:true}]})
   const result = shoppingDisplayGroups(list)
   assert.equal(result.find(([name])=>name==='Pantry')[1].length,2)
   assert.equal(result.find(([name])=>name==='Special')[1][0],list.Special[0])
@@ -81,7 +81,7 @@ test('singleton provenance accepts case differences without rewriting stored ing
     const item = Object.values(buildShoppingList([{meal:{structured_ingredients:[{amount:'',unit:'',ingredient:source}]}}])).flat()[0]
     const original = structuredClone(item)
     freeze(item)
-    assert.equal(shoppingDisplayLabel(item), item.needsReview ? item.label : item.label.slice(0, -4))
+    assert.equal(shoppingDisplayLabel(item), item.needsReview || !item.label.endsWith(' (1)') ? item.label : item.label.slice(0, -4))
     assert.deepEqual(item, original)
     assert.deepEqual(shoppingCheckIdentities(item), shoppingCheckIdentities(original))
     assert.equal(shoppingRemovalKey(item), shoppingRemovalKey(original))

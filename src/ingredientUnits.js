@@ -45,6 +45,7 @@ const aliases={
   cup:'cup',cups:'cup',c:'cup',tablespoon:'tbsp',tablespoons:'tbsp',tbsp:'tbsp',tbs:'tbsp',
   teaspoon:'tsp',teaspoons:'tsp',tsp:'tsp',clove:'clove',cloves:'clove',cube:'cube',cubes:'cube',whole:'whole',
   gram:'g',grams:'g',g:'g',kilogram:'kg',kilograms:'kg',kg:'kg',milliliter:'ml',milliliters:'ml',ml:'ml',liter:'l',liters:'l',l:'l',
+  pint:'pint',pints:'pint',pt:'pint','us pint':'pint','us pints':'pint',
   'fl oz':'fl oz','fluid ounce':'fl oz','fluid ounces':'fl oz',can:'can',cans:'can',package:'package',packages:'package',pkg:'package',
   sprig:'sprig',sprigs:'sprig',bunch:'bunch',bunches:'bunch',slice:'slice',slices:'slice',piece:'piece',pieces:'piece',
   head:'head',heads:'head',stalk:'stalk',stalks:'stalk',fillet:'fillet',fillets:'fillet',pinch:'pinch',pinches:'pinch',
@@ -63,7 +64,7 @@ export function leadingUnit(text) {
   }
   return null
 }
-const measures={tsp:['us-volume',1,'tsp'],tbsp:['us-volume',3,'tsp'],cup:['us-volume',48,'tsp'],'fl oz':['us-volume',6,'tsp'],oz:['us-mass',1,'oz'],lb:['us-mass',16,'oz'],g:['metric-mass',1,'g'],kg:['metric-mass',1000,'g'],ml:['metric-volume',1,'ml'],l:['metric-volume',1000,'ml']}
+const measures={tsp:['us-volume',1,'tsp'],tbsp:['us-volume',3,'tsp'],cup:['us-volume',48,'tsp'],pint:['us-volume',96,'tsp'],'fl oz':['us-volume',6,'tsp'],oz:['us-mass',1,'oz'],lb:['us-mass',16,'oz'],g:['metric-mass',1,'g'],kg:['metric-mass',1000,'g'],ml:['metric-volume',1,'ml'],l:['metric-volume',1000,'ml']}
 export function unitMeasure(raw) {
   const unit=canonicalUnit(raw)||String(raw??'').trim().toLowerCase()
   const [family,factor,base]=Object.hasOwn(measures,unit)?measures[unit]:['unit:'+unit,1,unit]
@@ -80,6 +81,6 @@ export function fromBaseQuantity(quantity,unit) {
   return multiplyQuantity(quantity,measure.scale.denominator,measure.scale.numerator)
 }
 export function unitLabel(unit,quantity) {
-  const plurals={cup:'cups',can:'cans',package:'packages',sprig:'sprigs',bunch:'bunches',slice:'slices',piece:'pieces',head:'heads',stalk:'stalks',fillet:'fillets',pinch:'pinches'}
+  const plurals={pint:'pints',cup:'cups',can:'cans',package:'packages',sprig:'sprigs',bunch:'bunches',slice:'slices',piece:'pieces',head:'heads',stalk:'stalks',fillet:'fillets',pinch:'pinches'}
   return Object.hasOwn(plurals,unit)&&BigInt(quantity.numerator)>BigInt(quantity.denominator)?plurals[unit]:unit
 }
