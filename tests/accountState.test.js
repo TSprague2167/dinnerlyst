@@ -2909,3 +2909,104 @@ test('cache backup failure surfaces a warning and never replaces the original sa
   assert.ok(nodeText(app.nodes()).includes('previous saved copy has been kept'))
   assert.equal(app.state.weeklyMeals[0].meal.id,87)
 })
+
+const importIngredientCases=JSON.parse(readFileSync(new URL('./fixtures/importer-ingredient-payloads.json',import.meta.url)))
+for(const [fixtureIndex,fixture] of importIngredientCases.entries())test(`import payload → actual draft/save/load/planner/Shop/Pantry/cache: ${fixture.case}`,async()=>{
+  const app=appHarness();await app.ready('A',[],{household_size:2,allergies:[],diet_preferences:[]},fixture.pantry)
+  enterImportUrl(app)
+  const importing=app.state.importRecipeFromUrl();await app.pump()
+  latestRequest(app,'import','import').resolve({data:structuredClone(fixture.payload),error:null})
+  await importing;await app.pump()
+  const rows=ingredients.getIngredientRows({ingredients:fixture.payload.ingredients})
+  assert.deepEqual(app.state.ingredientRows,rows)
+  assert.equal(app.state.instructions,fixture.payload.instructions.join('\n\n'))
+  const saving=app.state.addRecipe();await app.pump()
+  const write=recipeWrites(app).at(-1)
+  assert.equal(write.method,'insert');assert.equal(write.payload[0].user_id,'A')
+  assert.deepEqual(write.payload[0].structured_ingredients,rows)
+  assert.equal(write.payload[0].ingredients,rows.map(ingredients.formatIngredient).join(', '))
+  const saved={...structuredClone(write.payload[0]),id:9900+fixtureIndex}
+  await finishRecipeSave(app,saving,saved)
+  assert.deepEqual(app.state.recipes[0].ingredientSource.structured_ingredients,rows)
+  app.state.changeDinnerCount(1);app.flush();app.state.generateWeeklyMeals();app.flush()
+  assert.equal(app.state.weeklyMeals.length,1);assert.equal(app.state.weeklyMeals[0].meal.id,saved.id)
+  const visible=Object.values(app.state.shoppingList).flat().filter(shopping.isShoppingItemVisible)
+  const review=Object.values(app.state.shoppingList).flat().filter(x=>x.needsReview)
+  assert.equal(visible.length,fixture.visible)
+  assert.equal(review.length,fixture.review)
+  if(fixture.case==='standard-jsonld')assert.ok(visible.some(x=>x.label==='7/12 cup grated parmesan cheese'))
+  if(fixture.case==='packages-pints-and-explicit-addition')assert.ok(visible.some(x=>x.comparison?.identity==='cherry tomato'&&x.comparison.baseQuantity==='192/1'))
+  const match=pantry.getPantryRecipeMatch(app.state.recipes[0],fixture.pantry)
+  if(fixture.pantry.length)assert.ok(match.matchedCount>0)
+  clickButton(app,'🛒 Shop')
+  const warning=app.nodes().find(n=>n.type==='p'&&n.props?.role==='status'&&nodeText(n).includes('shopping list may be incomplete'))
+  assert.equal(Boolean(warning),fixture.review>0)
+  if(fixture.review)assert.ok(app.nodes().indexOf(warning)<app.nodes().findIndex(n=>n.type==='details'&&n.props?.className==='shopping-review'))
+  clickButton(app,'📖 Recipes');clickButton(app,'View Recipe')
+  assert.equal(nodeText(app.nodes()).includes('Some ingredients could not be interpreted safely.'),fixture.review>0)
+  const refreshed=appHarness(app.storage);await refreshed.ready('A',[saved],{household_size:2,allergies:[],diet_preferences:[]},fixture.pantry)
+  assert.equal(refreshed.state.weeklyMeals[0].meal.id,saved.id)
+  assert.deepEqual(refreshed.state.recipes[0].ingredientSource.structured_ingredients,rows)
+  assert.equal(Object.values(refreshed.state.shoppingList).flat().filter(shopping.isShoppingItemVisible).length,fixture.visible)
+  assert.equal(recipeWrites(refreshed).length,0,'hydration must not rewrite the recipe')
+})
+
+test('incomplete ingredients warn visibly, never claim an empty or fully purchased grocery list',async()=>{
+  const malformed='1 cup wine ((such as red wine), 2 cups broth'
+  for(const ingredientList of [[],[malformed],[malformed,'salt']]){
+    const meal={...recipe(9990,'Synthetic incomplete source'),user_id:'A',ingredients:ingredientList}
+    const app=await bestApp({library:[meal],meals:[{day:'Monday',meal}]})
+    clickButton(app,'🛒 Shop')
+    assert.ok(nodeText(app.nodes()).includes('shopping list may be incomplete'))
+    assert.equal(nodeText(app.nodes()).includes('No visible grocery requirements'),false)
+    assert.ok(Object.values(app.state.shoppingList).flat().some(x=>x.needsReview))
+    if(ingredientList.includes('salt')){
+      const checked=app.nodes(shoppingRow(app,'salt')).find(n=>n.props?.type==='checkbox').props.onChange({target:{checked:true}})
+      await app.pump();latestRequest(app,'checked_shopping_items','insert').resolve({error:null});await checked;await app.pump()
+      assert.equal(nodeText(app.nodes()).includes('All set — every visible grocery item is checked.'),false)
+    }
+    clickButton(app,'🍽 Plan');clickButton(app,meal.name)
+    assert.ok(nodeText(app.nodes()).includes('Your shopping list may be incomplete'))
+    assert.equal(recipeWrites(app).length,0)
+  }
+})
+
+test('malformed provider value types fail before overwriting drafts or generating bogus ingredients',async()=>{
+  for(const payload of [{name:'Invalid import',ingredients:[null,'1 cup milk']},{name:'Invalid import',ingredients:{unexpected:true}},{name:'Invalid import',ingredients:42},{name:{unexpected:true},ingredients:['milk']}]){
+    const meal={...recipe(9989,'Synthetic existing plan'),user_id:'A'}
+    const app=await bestApp({library:[meal],meals:[{day:'Monday',meal}],locks:['Monday']})
+    enterImportUrl(app)
+    app.nodes().find(n=>n.props?.placeholder==='Recipe name').props.onChange({target:{value:'Keep this draft'}});app.flush()
+    const draft=draftSnapshot(app),before=structuredClone({meals:app.state.weeklyMeals,shopping:app.state.shoppingList,locks:app.state.lockedDays})
+    const importing=app.state.importRecipeFromUrl();await app.pump()
+    latestRequest(app,'import','import').resolve({data:payload,error:null});await importing;await app.pump()
+    assert.deepEqual(draftSnapshot(app),draft)
+    assert.deepEqual({meals:app.state.weeklyMeals,shopping:app.state.shoppingList,locks:app.state.lockedDays},before)
+    assert.ok(app.alerts.includes('Could not import that recipe.'));assert.equal(recipeWrites(app).length,0)
+  }
+})
+test('an empty imported ingredient list cannot be silently saved as a complete recipe',async()=>{
+  const app=appHarness();await app.ready('A',[]);enterImportUrl(app)
+  const importing=app.state.importRecipeFromUrl();await app.pump()
+  latestRequest(app,'import','import').resolve({data:{name:'Empty synthetic import',ingredients:[],instructions:['Keep instructions.']},error:null})
+  await importing;await app.pump();await app.state.addRecipe();await app.pump()
+  assert.equal(recipeWrites(app).length,0)
+  assert.ok(app.alerts.includes('Please enter at least one ingredient.'))
+  assert.equal(app.state.instructions,'Keep instructions.')
+})
+
+test('observed short-ribs TEXT source preserves malformed tail and warns without changing saved data',async()=>{
+  const source='3 Tablespoons olive oil, 1  yellow onion, diced, 3  carrots, chopped, 8 whole beef short ribs, bone-in, salt and pepper, to taste, 1/4 cup all-purpose flour, 1 cup dry red wine ((such as Cote du Rhone or Pinot Noir), 2 1/2 cups low-sodium beef broth, 2 Tablespoons tomato paste, 2 sprigs fresh thyme, 2 sprigs fresh rosemary'
+  const meal={...recipe(9991,'Braised Short Ribs'),user_id:'A',ingredients:source,structured_ingredients:[]}
+  const original=structuredClone(meal)
+  assert.ok(ingredients.ingredientReviewWarning(meal))
+  const app=appHarness();await app.ready('A',[meal])
+  app.state.changeDinnerCount(1);app.flush();app.state.generateWeeklyMeals();app.flush()
+  clickButton(app,'🛒 Shop')
+  assert.ok(nodeText(app.nodes()).includes('shopping list may be incomplete'))
+  const review=Object.values(app.state.shoppingList).flat().filter(x=>x.needsReview)
+  assert.ok(review.length>0)
+  for(const text of ['2 1/2 cups low-sodium beef broth','2 Tablespoons tomato paste','2 sprigs fresh thyme','2 sprigs fresh rosemary'])assert.ok(JSON.stringify(review).includes(text),text)
+  assert.deepEqual(meal,original)
+  assert.equal(recipeWrites(app).length,0)
+})

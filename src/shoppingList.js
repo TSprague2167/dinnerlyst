@@ -87,7 +87,9 @@ export function buildShoppingList(meals, pantryNames = [], excludedSources = new
   const groups=new Map(),counts=new Map(),auxiliary=[]
   for(const {meal} of meals) {
     if(!meal)continue
-    for(const model of recipeIngredientModel(meal)) {
+    const models=recipeIngredientModel(meal)
+    if(!models.length)auxiliary.push({key:`ingredient-missing:v2:${meal.id??meal.name??''}`,label:'No ingredient list saved.',generated:true,ingredientModelVersion:2,needsReview:true,sourceRecipe:meal.name||'Recipe',reviewReason:'This recipe has no ingredient list; check the original recipe before shopping.',legacyGroups:[]})
+    for(const model of models) {
       const text=model.source.text
       if(model.kind!=='ingredient') {
         auxiliary.push({key:`ingredient:v2:${JSON.stringify([meal.id??'',model.source.index,text])}`,label:text,generated:true,ingredientModelVersion:2,

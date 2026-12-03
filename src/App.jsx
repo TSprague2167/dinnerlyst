@@ -7,7 +7,7 @@ import { discardLegacyCaches, loadPlannerCache, persistPlannerCache, nextAccount
 import { getPantryRecipeMatch } from './pantry'
 import { refreshWeeklyMeals, rebuildShoppingList, asShoppingItem, isShoppingItemChecked, shoppingCheckIdentities, shoppingRemovalKey, isShoppingItemVisible, removeShoppingItem, restoreRemovedShoppingItems, addMissingShoppingItems, shoppingContainsIngredient } from './shoppingList'
 import { shoppingDisplayLabel, shoppingDisplayGroups } from './shoppingDisplay'
-import { emptyIngredientRow, getIngredientRows, formatIngredient, validateIngredientRows } from './ingredients'
+import { emptyIngredientRow, getIngredientRows, formatIngredient, validateIngredientRows, ingredientReviewWarning } from './ingredients'
 
 
 const allergySafeTags = [
@@ -567,7 +567,11 @@ async function importRecipeFromUrl() {
     })
     if (!ownsAccount(owner) || recipeDraftGeneration.current !== generation) return
     if (error || !data || typeof data !== "object") throw new Error("Could not import that recipe.")
-    const importedRows = getIngredientRows({ ingredients: data.ingredients })
+    const importedIngredients = data.ingredients ?? []
+    if ((typeof importedIngredients !== "string" && !Array.isArray(importedIngredients)) ||
+        (Array.isArray(importedIngredients) && importedIngredients.some(item => typeof item !== "string")) ||
+        (data.name != null && typeof data.name !== "string")) throw new Error("Could not import that recipe.")
+    const importedRows = getIngredientRows({ ingredients: importedIngredients })
     // Only a successful import replaces the draft; imports always create new recipes.
     resetRecipeDraft()
     setRecipeName(data.name || "")
@@ -2252,6 +2256,7 @@ if (!saved || !ownsAccount(owner)) return
 )}
 {expandedRecipeId === recipe.id && (
   <div className="recipe-details">
+    {ingredientReviewWarning(recipe) && <p role="status">{ingredientReviewWarning(recipe)}</p>}
     <div className="recipe-details-header"><h3>Ingredients</h3></div>
     <ul className="recipe-ingredients">
       {recipe.ingredients.map((ingredient, index) => <li key={index}>{ingredient}</li>)}
@@ -2608,12 +2613,12 @@ if (!saved || !ownsAccount(owner)) return
           {shoppingReady && weeklyMeals.length > 0 && plannedMealCount < weeklyMeals.length && (
             <p className="shopping-state" role="status">Your plan has {plannedMealCount} of {weeklyMeals.length} dinners filled. This list covers filled dinners and any added items.</p>
           )}
-          {shoppingReady && currentShoppingItems.length > 0 && checkedShoppingCount === currentShoppingItems.length && (
+          {shoppingReady && shoppingReviewItems.length === 0 && currentShoppingItems.length > 0 && checkedShoppingCount === currentShoppingItems.length && (
             <p className="shopping-state shopping-complete" role="status">All set — every visible grocery item is checked.</p>
           )}
           {shoppingReady && weeklyMeals.length > 0 && currentShoppingItems.length === 0 && (
-            <div className="shopping-state" role="status"><h3>No visible grocery requirements</h3>
-              <p>There are no items to shop for in the current list. Pantry-covered and removed items are not shown.</p>
+            <div className="shopping-state" role="status"><h3>{shoppingReviewItems.length ? "Review ingredients before shopping" : "No visible grocery requirements"}</h3>
+              <p>{shoppingReviewItems.length ? "Some requirements could not be interpreted safely. Check the original recipes; this shopping list may be incomplete." : "There are no items to shop for in the current list. Pantry-covered and removed items are not shown."}</p>
             </div>
           )}
           {shoppingHasRemoved && (
@@ -2621,6 +2626,7 @@ if (!saved || !ownsAccount(owner)) return
               <button type="button" className="small-button" onClick={restoreShoppingEntries}>Restore removed items</button>
             </div>
           )}
+          {shoppingReviewItems.length > 0 && currentShoppingItems.length > 0 && <p className="shopping-state" role="status">This shopping list may be incomplete. Review the ingredient entries below before shopping.</p>}
           {shoppingReviewItems.length > 0 && <details className="shopping-review">
             <summary>{shoppingReviewItems.length} ingredient {shoppingReviewItems.length === 1 ? "entry needs" : "entries need"} review</summary>
             <p>These entries were kept exactly as written and are not included in grocery totals. Check the original recipe before shopping.</p>
@@ -3051,6 +3057,7 @@ if (!saved || !ownsAccount(owner)) return
   )}
 
   <h2>{viewingRecipe.name}</h2>
+  {ingredientReviewWarning(viewingRecipe) && <p role="status">{ingredientReviewWarning(viewingRecipe)}</p>}
 
   <h3>Ingredients</h3>
 

@@ -1,4 +1,4 @@
-import { ingredientSources } from './ingredientModel.js'
+import { ingredientSources, recipeIngredientModel } from './ingredientModel.js'
 export const emptyIngredientRow = () => ({ amount: "", unit: "", ingredient: "" })
 
 export function validateIngredientRows(input) {
@@ -42,4 +42,12 @@ export function normalizeStructuredIngredients(input) {
 
 export function getIngredientRows(recipe) {
   return ingredientSources(recipe).map(source => source.row || { amount: "", unit: "", ingredient: source.text })
+}
+
+// Shared warning text for recipe details; does not repair or alter source data.
+export function ingredientReviewWarning(recipe) {
+  const models = recipeIngredientModel(recipe)
+  if (!models.length) return "This recipe has no ingredient list. Your shopping list may be incomplete; check the original recipe before shopping."
+  return models.some(model => model.status === 'needs-review')
+    ? "Some ingredients could not be interpreted safely. Your shopping list may be incomplete; check the original recipe before shopping." : null
 }
