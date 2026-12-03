@@ -1,0 +1,170 @@
+{
+  "provenance": "Ingredient-only lines observed in the read-only 53-card audit. No account IDs, credentials, or full private recipe export.",
+  "issues": [
+    {
+      "source": "salt and pepper, to taste",
+      "classification": "incorrect identity",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 cup dry red wine ((such as Cote du Rhone or Pinot Noir), 2 1/2 cups low-sodium beef broth, 2 Tablespoons tomato paste, 2 sprigs fresh thyme, 2 sprigs fresh rosemary",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "retained for review"
+    },
+    {
+      "source": "Kosher salt and black pepper, to taste",
+      "classification": "incorrect identity",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "6 (4-oz.) boneless, skinless chicken thighs",
+      "classification": "incorrect quantity",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "3 garlic cloves, grated on a microplane",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 lemon, zested and juiced",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "2 lb. cube steaks (or 1/2-inch-thick eye round steaks)",
+      "classification": "ambiguous alternative",
+      "severity": "MEDIUM",
+      "resolution": "retained for review"
+    },
+    {
+      "source": "1 tbsp. kosher salt, plus more to taste",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 1/2 tsp. black pepper, plus more to taste",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "2 celery stalks, chopped",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "2 garlic cloves, finely chopped",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "Mashed potatoes, cooked rice, or egg noodles, for serving",
+      "classification": "ambiguous alternative",
+      "severity": "MEDIUM",
+      "resolution": "retained for review"
+    },
+    {
+      "source": "1 garlic clove, finely chopped",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 canned chipotle chile pepper, chopped, plus 1 tablespoon adobo sauce",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "Juice of 1 lime, plus wedges for serving",
+      "classification": "incorrect quantity",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "2 romaine lettuce hearts, chopped (about 10 cups)",
+      "classification": "incorrect quantity",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "2 c. chopped or shredded rotisserie chicken or other cooked chicken",
+      "classification": "ambiguous alternative",
+      "severity": "MEDIUM",
+      "resolution": "retained for review"
+    },
+    {
+      "source": "1 c. crushed tortilla chips, plus more for topping",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 c. fresh cilantro, chopped, plus more for topping",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "8 thin bone-in breakfast pork chops",
+      "classification": "incorrect quantity",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 large onion, peeled and sliced",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 green bell pepper, seeded and sliced",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 yellow bell pepper, seeded and sliced",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "1 red bell pepper, seeded and sliced",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "2 c. chicken broth, more if needed for thinning",
+      "classification": "missing grocery",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "6 hot dogs",
+      "classification": "incorrect quantity",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    },
+    {
+      "source": "6 hot dog buns",
+      "classification": "incorrect quantity",
+      "severity": "HIGH",
+      "resolution": "resolved"
+    }
+  ],
+  "pints": [
+    "1 pint cherry tomatoes"
+  ]
+}

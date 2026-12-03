@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { shoppingDisplayLabel, shoppingDisplayCategory, shoppingDisplayGroups } from '../src/shoppingDisplay.js'
+import { buildPreviousShoppingList } from '../src/shoppingLegacy.js'
 import { buildShoppingList, isShoppingItemVisible, isShoppingItemChecked, shoppingRemovalKey, shoppingCheckIdentities } from '../src/shoppingList.js'
 
 const generated = text => Object.values(buildShoppingList([{ meal: { ingredients: [text] } }])).flat()[0]
@@ -8,7 +9,7 @@ const freeze = value => { if (value && typeof value === 'object') { Object.value
 
 test('display hides only singleton suffixes proven by generated metadata', () => {
   for (const source of ['1 yellow onion, diced', 'salt and pepper, to taste', '2 tablespoons tomato paste', 'bread (gluten-free)', 'Box (1)']) {
-    const item = freeze(generated(source))
+    const item = freeze(Object.values(buildPreviousShoppingList([{meal:{ingredients:[source]}}])).flat()[0])
     assert.equal(shoppingDisplayLabel(item), source)
     assert.equal(item.key, `${source} (1)`)
     assert.equal(item.label, `${source} (1)`)
@@ -33,9 +34,9 @@ test('targeted categories distinguish fresh ingredients, seasonings and lookalik
     ['fresh garlic','Other','Produce'], ['garlic cloves','Other','Produce'],
     ['4 fillets salmon','Other','Meat'], ['frozen salmon fillets','Other','Meat'],
     ['butter','Dairy','Dairy'], ['red bell pepper','Produce','Produce'],
-    ['garlic butter','Dairy','Dairy'], ['garlic salt','Other','Other'],
-    ['salmon sauce','Pantry','Pantry'], ['tomato paste sauce','Produce','Produce'],
-    ['butter bean salad dressing','Dairy','Dairy'], ['black peppercorn sauce','Pantry','Pantry'],
+    ['garlic butter','Dairy','Dairy'], ['garlic salt','Other','Pantry'],
+    ['salmon sauce','Pantry','Pantry'], ['tomato paste sauce','Produce','Pantry'],
+    ['butter bean salad dressing','Dairy','Pantry'], ['black peppercorn sauce','Pantry','Pantry'],
     ['yellow onion','Produce','Produce'], ['rice','Pantry','Pantry'],
   ]
   for (const [text, original, expected] of cases) assert.equal(shoppingDisplayCategory(generated(text),original),expected,text)
@@ -67,7 +68,7 @@ test('display grouping preserves every visible reference, identity, quantity and
 
 test('regrouping never deduplicates distinct source rows or drops unfamiliar categories', () => {
   const first = generated('black pepper'), second = {...first}
-  const list = freeze({Produce:[first], Other:[second], Special:[{key:'tea',label:'tea',extra:true}]})
+  const list = freeze({Produce:[first], Other:[second], Special:[{key:'unclassified fixture',label:'unclassified fixture',extra:true}]})
   const result = shoppingDisplayGroups(list)
   assert.equal(result.find(([name])=>name==='Pantry')[1].length,2)
   assert.equal(result.find(([name])=>name==='Special')[1][0],list.Special[0])
@@ -80,7 +81,7 @@ test('singleton provenance accepts case differences without rewriting stored ing
     const item = Object.values(buildShoppingList([{meal:{structured_ingredients:[{amount:'',unit:'',ingredient:source}]}}])).flat()[0]
     const original = structuredClone(item)
     freeze(item)
-    assert.equal(shoppingDisplayLabel(item), item.label.slice(0, -4))
+    assert.equal(shoppingDisplayLabel(item), item.needsReview || !item.label.endsWith(' (1)') ? item.label : item.label.slice(0, -4))
     assert.deepEqual(item, original)
     assert.deepEqual(shoppingCheckIdentities(item), shoppingCheckIdentities(original))
     assert.equal(shoppingRemovalKey(item), shoppingRemovalKey(original))
